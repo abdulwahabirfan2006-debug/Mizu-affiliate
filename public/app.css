@@ -111,6 +111,7 @@ code { font: 600 13.5px ui-monospace, Consolas, monospace; background: var(--sof
 .empty { text-align: center; padding: 38px 16px; display: grid; gap: 10px; justify-items: center; }
 .empty p { color: var(--muted); max-width: 46ch; }
 .notice { background: var(--surface); border: 1px solid var(--ink); border-radius: 12px; padding: 13px 16px; }
+.notice ul { margin: 6px 0 8px; padding-left: 18px; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 22px; align-items: start; }
 form { display: grid; gap: 15px; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; }

@@ -127,12 +127,23 @@ function wallet(b, action) {
     </ol>${b.requested > 0 && html`<p>${money(b.requested)} ki payout request pending hai.</p>`}</section>`;
 }
 
+/** Jin statuses par commission nahi milta, aur creator ko wajah kaise batani hai */
+const LOST = { cancelled: 'cancel ho gaya', rejected: 'par commission nahi mila (deliver nahi hua ya admin ne hataya)', refunded: 'refund ho gaya' };
+
+function lostNotice(orders) {
+  const recent = orders.filter((o) => LOST[o.status] && Date.now() - Date.parse(o.created_at) < 30 * 86400000);
+  if (!recent.length) return '';
+  return html`<div class="notice" role="status"><b>In orders ka commission nahi milega</b>
+    <ul>${recent.slice(0, 5).map((o) => html`<li>Order ${o.name} (${date(o.created_at)}) ${LOST[o.status]}.</li>`)}</ul>
+    <a href="#orders">${recent.length > 5 ? `Saare ${recent.length} orders` : 'Meri sales'} dekhein</a></div>`;
+}
+
 const orderColumns = () => [
   ['Order', (o) => html`<b>${o.name}</b><div class="muted small">${date(o.created_at)}</div>`],
   ...(isAdmin() ? [['Affiliate', (o) => o.affiliate]] : []),
   ['Zariya', (o) => html`<span>${o.method === 'link' ? 'Link ' : ''}${o.code && html`<code>${o.code}</code>`}</span>`],
   ['Sale', (o) => money(o.sales, o.currency), true],
-  ['Commission', (o) => money(o.commission, o.currency), true],
+  ['Commission', (o) => (LOST[o.status] ? html`${money(0, o.currency)}<div class="muted small">nahi milega</div>` : money(o.commission, o.currency)), true],
   ['Status', (o) => chip(o.status)],
 ];
 
@@ -147,7 +158,9 @@ const pages = {
       stat('Link conversion', `${t.conversion.toFixed(1)}%`), stat('Sales', money(t.sales)), stat(isAdmin() ? 'Commission' : 'Aap ka commission', money(t.commission)),
     ]}</div>`;
     if (!isAdmin()) {
+      const { orders } = await api('/orders');
       return html`${head(`Salam, ${state.user.name.split(' ')[0]}`, 'Aap ki kamai aur performance', period())}
+        ${lostNotice(orders)}
         ${wallet(d.balance, html`<div class="row"><button class="invert" data-act="copy" data-v="${link()}">Mera store link copy karein</button></div>`)}
         ${stats}${chartPanel(d.series)}`;
     }
