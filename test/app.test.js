@@ -9,6 +9,9 @@ import { createShopify, connectOnStart } from '../src/shopify.js';
 const SECRET = 'test-secret';
 const STORE = 'test-store.myshopify.com';
 
+// Login rate limit poori process mein sanjha hai, is liye har test ke clients ko alag IP
+let ipCounter = 0;
+
 async function setup() {
   const shopifyCalls = [];
   const fakeShopify = async (url, options) => {
@@ -30,10 +33,10 @@ async function setup() {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
 
-  let ipCounter = 0;
   const client = () => {
     let cookie = '';
-    const ip = `10.0.0.${++ipCounter}`;
+    ipCounter += 1;
+    const ip = `10.0.${Math.floor(ipCounter / 250)}.${ipCounter % 250}`;
     return async (path, method = 'GET', body, headers = {}) => {
       const res = await fetch(base + path, {
         method, redirect: 'manual',
@@ -125,6 +128,20 @@ test('click tracking: unique, bot, redirect sirf store par', async (t) => {
   assert.equal(await s.click(ali, 'facebookexternalhit/1.1'), `https://${STORE}/`);
   await s.click(ali, 'Mozilla/5.0 (Linux; Android 12; CUBOT NOTE)');
   assert.equal(s.db.get('SELECT COUNT(*) AS n FROM clicks').n, 2);
+});
+
+test('Buy it now wala order: nishan line item property se milta hai', async (t) => {
+  const s = await setup(); t.after(() => s.server.close());
+  const ali = await s.makeAffiliate('ali');
+  const o = order(2);
+  o.line_items[0].properties = fromLink(await s.click(ali)).map((a) => ({ name: `_${a.name}`, value: a.value }));
+  await s.hook('orders/create', o);
+  const [saved] = (await ali.as('/api/orders')).data.orders;
+  assert.deepEqual([saved.method, saved.commission], ['link', 20000]);
+  const fake = order(3);
+  fake.line_items[0].properties = [{ name: '_aff_ref', value: ali.code }, { name: '_aff_click', value: 'nakli' }];
+  await s.hook('orders/create', fake);
+  assert.equal((await ali.as('/api/orders')).data.orders.length, 1, 'bina asli click ke commission nahi');
 });
 
 test('webhook signature aur shop check hota hai', async (t) => {

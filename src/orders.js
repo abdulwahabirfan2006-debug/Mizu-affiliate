@@ -1,13 +1,25 @@
 // Shopify order/refund webhooks ko affiliate commission mein badalta hai.
 import { toMinor, now, daysAgo } from './util.js';
 
-const attr = (order, key) => String((order.note_attributes || []).find((a) => a.name === key)?.value ?? '');
+/**
+ * Link wala nishan. "Add to cart" se woh cart attributes mein aata hai,
+ * "Buy it now" se line item property (_aff_ref, _aff_click) mein.
+ */
+function linkMark(order) {
+  const value = (list, name) => String((list || []).find((a) => a.name === name)?.value ?? '');
+  const sources = [[order.note_attributes, ''], ...(order.line_items || []).map((li) => [li.properties, '_'])];
+  for (const [list, prefix] of sources) {
+    const ref = value(list, `${prefix}aff_ref`).toUpperCase();
+    const clickId = value(list, `${prefix}aff_click`);
+    if (ref && clickId) return { ref, clickId };
+  }
+  return { ref: '', clickId: '' };
+}
 const normPhone = (p) => String(p || '').replace(/\D/g, '').slice(-10);
 
 /** Discount code ko link par tarjeeh hai: customer ne jo code lagaya us ka affiliate jeet-ta hai. */
 function attribute(db, order, settings) {
-  const ref = attr(order, 'aff_ref').toUpperCase();
-  const clickId = attr(order, 'aff_click');
+  const { ref, clickId } = linkMark(order);
   const clicked = ref && clickId ? db.get(
     `SELECT u.* FROM clicks c JOIN users u ON u.id = c.affiliate_id
      WHERE c.id = ? AND u.code = ? AND u.status = 'active' AND c.created_at >= ?`,

@@ -40,6 +40,33 @@
       })
       .catch(function () {});
   }
+  // "Buy it now" cart ko chhor kar seedha checkout kholta hai, is liye cart wala nishan sath nahi jata.
+  // Us button par click ke waqt product form mein chhupi line item property daalte hain.
+  // Doosre button (Add to cart) par hata dete hain taake cart mein yeh code nazar na aaye.
+  var BUY_NOW = '.shopify-payment-button, [data-shopify="payment-button"], shopify-accelerated-checkout';
+  document.addEventListener('click', function (event) {
+    var path = event.composedPath ? event.composedPath() : [];
+    var buyNow = false;
+    var form = null;
+    for (var i = 0; i < path.length; i++) {
+      var el = path[i];
+      if (!el || el.nodeType !== 1) continue;
+      if (el.matches(BUY_NOW)) buyNow = true;
+      if (el.tagName === 'FORM' && (el.getAttribute('action') || '').indexOf('/cart/add') !== -1) form = el;
+    }
+    if (!form) return;
+    Array.prototype.forEach.call(form.querySelectorAll('input[data-aff]'), function (input) { input.remove(); });
+    if (!buyNow) return;
+    [['_aff_ref', saved.ref], ['_aff_click', saved.click]].forEach(function (pair) {
+      var input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = 'properties[' + pair[0] + ']';
+      input.value = pair[1];
+      input.setAttribute('data-aff', '');
+      form.appendChild(input);
+    });
+  }, true);
+
   sync();
   // Order ke baad naya cart banta hai: wapas aane par dobara likho
   window.addEventListener('pageshow', function (e) { if (e.persisted) sync(); });
