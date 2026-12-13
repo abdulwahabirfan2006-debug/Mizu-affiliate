@@ -22,7 +22,7 @@ function readBody(req, limit) {
     let size = 0;
     req.on('data', (c) => {
       size += c.length;
-      if (size > limit) { reject(new HttpError(413, 'Request bohat bari hai')); req.resume(); } else chunks.push(c);
+      if (size > limit) { reject(new HttpError(413, 'Request is too large')); req.resume(); } else chunks.push(c);
     });
     req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
@@ -116,21 +116,21 @@ export function createApp({ config, db, fetchImpl }) {
     }
 
     const route = p.startsWith('/api/') && matchRoute(req.method, p);
-    if (!route) return send(res, 404, { error: 'Nahi mila' });
+    if (!route) return send(res, 404, { error: 'Not found' });
 
     let body = {};
     if (req.method !== 'GET') {
       // CSRF se bachao: sirf apni site se JSON requests
-      if (!String(req.headers['content-type'] || '').startsWith('application/json')) fail(415, 'JSON chahiye');
+      if (!String(req.headers['content-type'] || '').startsWith('application/json')) fail(415, 'JSON required');
       const origin = req.headers.origin;
-      if (origin && origin !== new URL(config.appUrl).origin && URL.parse(origin)?.host !== req.headers.host) fail(403, 'Origin ghalat hai');
+      if (origin && origin !== new URL(config.appUrl).origin && URL.parse(origin)?.host !== req.headers.host) fail(403, 'Invalid origin');
       const raw = await readBody(req, 100_000);
-      try { body = raw.length ? JSON.parse(raw.toString('utf8')) : {}; } catch { fail(400, 'Data ghalat hai'); }
-      if (!body || typeof body !== 'object') fail(400, 'Data ghalat hai');
+      try { body = raw.length ? JSON.parse(raw.toString('utf8')) : {}; } catch { fail(400, 'Invalid data'); }
+      if (!body || typeof body !== 'object') fail(400, 'Invalid data');
     }
     const user = currentUser(db, req);
-    if (route.access !== 'public' && !user) fail(401, 'Pehle login karein');
-    if (['admin', 'affiliate'].includes(route.access) && user.role !== route.access) fail(403, 'Is ki ijazat nahi');
+    if (route.access !== 'public' && !user) fail(401, 'Please log in first');
+    if (['admin', 'affiliate'].includes(route.access) && user.role !== route.access) fail(403, 'You do not have permission for this');
     const out = await route.handler({ db, config, shopify, req, res, body, user, id: route.id, query: url.searchParams, ip: clientIp(req) });
     send(res, 200, out);
   }
@@ -139,7 +139,7 @@ export function createApp({ config, db, fetchImpl }) {
     handle(req, res).catch((e) => {
       if (!(e instanceof HttpError)) console.error(e);
       if (res.headersSent) return res.end();
-      send(res, e instanceof HttpError ? e.status : 500, { error: e instanceof HttpError ? e.message : 'Server mein masla aa gaya' });
+      send(res, e instanceof HttpError ? e.status : 500, { error: e instanceof HttpError ? e.message : 'Server error' });
     });
   });
 }

@@ -27,25 +27,25 @@ export function checkPassword(password, stored) {
 
 export function text(value, label, { max = 120, min = 1 } = {}) {
   const s = String(value ?? '').trim();
-  if (s.length < min) fail(400, `${label} zaroori hai`);
-  if (s.length > max) fail(400, `${label} bohat lamba hai`);
+  if (s.length < min) fail(400, `${label} is required`);
+  if (s.length > max) fail(400, `${label} is too long`);
   return s;
 }
 export function email(value) {
   const s = text(value, 'Email', { max: 200 }).toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) fail(400, 'Email sahi nahi hai');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) fail(400, 'Email is not valid');
   return s;
 }
 export function password(value) {
   const s = String(value ?? '');
-  if (s.length < 10) fail(400, 'Password kam az kam 10 characters ka ho');
-  if (s.length > 200) fail(400, 'Password bohat lamba hai');
+  if (s.length < 10) fail(400, 'Password must be at least 10 characters');
+  if (s.length > 200) fail(400, 'Password is too long');
   return s;
 }
 export function number(value, label, { min = 0, max = 1e12 } = {}) {
   const n = Number(value);
   if (value === '' || value === null || value === undefined || !Number.isFinite(n) || n < min || n > max) {
-    fail(400, `${label} ${min} se ${max} ke darmiyan hona chahiye`);
+    fail(400, `${label} must be between ${min} and ${max}`);
   }
   return n;
 }
@@ -54,7 +54,7 @@ export function httpUrl(value, label) {
   const s = String(value ?? '').trim();
   if (!s) return '';
   let u;
-  try { u = new URL(s); } catch { fail(400, `${label} sahi URL nahi hai`); }
+  try { u = new URL(s); } catch { fail(400, `${label} is not a valid URL`); }
   if (!['http:', 'https:'].includes(u.protocol)) fail(400, `${label} http ya https se shuru ho`);
   return u.href;
 }

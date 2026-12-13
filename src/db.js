@@ -97,11 +97,11 @@ export const DEFAULT_SETTINGS = {
   store_name: 'Mizu Affiliate Program',
   logo_url: 'https://cdn.shopify.com/s/files/1/0998/8236/9316/files/WhatsApp_Image_2025-11-14_at_08.16.20_6796405b_9c683f4e-9120-45cf-8ace-00010b1a64ba.png?v=1787073195',
   rules: [
-    'Commission 10% hai.',
-    'Order deliver na ho, cancel ho ya parcel wapas aaye to commission nahi milega.',
-    'Creators ko bheja gaya product wapas dena hoga.',
-    'Video mein product ki sirf wohi khoobiyan batayein jo us mein waqai hain. Apni taraf se koi khoobi nahi.',
-    'Video mein songs ya music istemal nahi hoga.',
+    'Commission is 10%.',
+    'No commission if the order is not delivered, is cancelled, or the parcel is returned.',
+    'Creators must return any product sent to them.',
+    'Only show features the product really has in your video. Do not add any of your own.',
+    'No songs or music in your videos.',
   ].join('\n'),
   storefront_url: 'https://www.mizupk.com',
   currency: 'PKR',
@@ -113,7 +113,16 @@ export const DEFAULT_SETTINGS = {
   auto_apply_discount: 1,
 };
 
-// In ko khaali chhorne ka matlab: upar wali default value
+/** Old Roman Urdu rule lines and their English versions, so saved rules switch to English too */
+const RULES_EN = {
+  'Commission 10% hai.': 'Commission is 10%.',
+  'Order deliver na ho, cancel ho ya parcel wapas aaye to commission nahi milega.': 'No commission if the order is not delivered, is cancelled, or the parcel is returned.',
+  'Creators ko bheja gaya product wapas dena hoga.': 'Creators must return any product sent to them.',
+  'Video mein product ki sirf wohi khoobiyan batayein jo us mein waqai hain. Apni taraf se koi khoobi nahi.': 'Only show features the product really has in your video. Do not add any of your own.',
+  'Video mein songs ya music istemal nahi hoga.': 'No songs or music in your videos.',
+};
+
+// Leaving these empty means: use the default value above
 const KEEP_DEFAULT_IF_EMPTY = ['logo_url', 'storefront_url'];
 
 export function openDb(file) {
@@ -121,6 +130,11 @@ export function openDb(file) {
   const raw = new DatabaseSync(file);
   raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   raw.exec(SCHEMA);
+  const saved = raw.prepare("SELECT value FROM settings WHERE key = 'rules'").get();
+  if (saved) {
+    const english = saved.value.split('\n').map((l) => RULES_EN[l.trim()] ?? l).join('\n');
+    if (english !== saved.value) raw.prepare("UPDATE settings SET value = ? WHERE key = 'rules'").run(english);
+  }
   const db = {
     all: (sql, ...p) => raw.prepare(sql).all(...p),
     get: (sql, ...p) => raw.prepare(sql).get(...p),

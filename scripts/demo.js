@@ -74,7 +74,7 @@ for (let day = 29; day >= 0; day--) {
 db.run("INSERT INTO payouts (affiliate_id, amount, method, account, created_at) VALUES (?, 100000, 'Bank transfer', 'Demo account', ?)", affiliates[1].id, now());
 
 server.listen(port, '127.0.0.1', () => {
-  console.log(`\nDEMO chal raha hai: http://localhost:${port}
+  console.log(`\nDEMO is running: http://localhost:${port}
   Admin:     admin@demo.test  /  ${PASSWORD}
   Affiliate: ayesha@demo.test /  ${PASSWORD}
 Band karne ke liye Ctrl+C\n`);

@@ -18,7 +18,7 @@ export function matchRoute(method, path) {
   return null;
 }
 
-const found = (row) => row || fail(404, 'Record nahi mila');
+const found = (row) => row || fail(404, 'Record not found');
 const affiliateOf = (db, id) => found(db.get("SELECT * FROM users WHERE id = ? AND role = 'affiliate'", Number(id)));
 const publicSettings = (db) => {
   const { store_name, logo_url, rules, currency, default_commission, cookie_days, hold_days, min_payout } = db.settings();
@@ -34,9 +34,9 @@ route('POST', '/api/login', 'public', ({ db, config, res, body, ip }) => {
   const mail = String(body.email || '').trim().toLowerCase();
   rateLimit(`login:${ip}:${mail}`, 10, 15 * 60000);
   const row = db.get('SELECT * FROM users WHERE email = ?', mail);
-  if (!row || !checkPassword(String(body.password || ''), row.pass_hash)) fail(401, 'Email ya password ghalat hai');
-  if (row.status === 'pending') fail(403, 'Aap ka account abhi approval ke intezar mein hai');
-  if (row.status === 'blocked') fail(403, 'Yeh account band hai');
+  if (!row || !checkPassword(String(body.password || ''), row.pass_hash)) fail(401, 'Wrong email or password');
+  if (row.status === 'pending') fail(403, 'Your account is still awaiting approval');
+  if (row.status === 'blocked') fail(403, 'This account is blocked');
   startSession(db, config, res, row.id);
   return { ok: true };
 });
@@ -44,10 +44,10 @@ route('POST', '/api/login', 'public', ({ db, config, res, body, ip }) => {
 route('POST', '/api/logout', 'public', ({ db, config, req, res }) => { endSession(db, config, req, res); return { ok: true }; });
 
 function createAffiliate(db, body, status) {
-  const name = text(body.name, 'Naam', { max: 60 });
+  const name = text(body.name, 'Name', { max: 60 });
   const mail = email(body.email);
   const pass = password(body.password);
-  if (db.get('SELECT id FROM users WHERE email = ?', mail)) fail(409, 'Is email se account pehle se hai');
+  if (db.get('SELECT id FROM users WHERE email = ?', mail)) fail(409, 'An account with this email already exists');
   const info = db.run(
     `INSERT INTO users (role, name, email, phone, social, pass_hash, status, code, created_at)
      VALUES ('affiliate', ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -59,14 +59,14 @@ function createAffiliate(db, body, status) {
 
 route('POST', '/api/signup', 'public', ({ db, body, ip }) => {
   rateLimit(`signup:${ip}`, 5, 60 * 60000);
-  if (db.settings().rules && !body.accept_rules) fail(400, 'Apply karne ke liye rules qabool karein');
+  if (db.settings().rules && !body.accept_rules) fail(400, 'Accept the rules to apply');
   createAffiliate(db, body, 'pending');
   return { ok: true };
 });
 
 route('POST', '/api/password', 'user', ({ db, config, res, user, body }) => {
   const row = db.get('SELECT pass_hash FROM users WHERE id = ?', user.id);
-  if (!checkPassword(String(body.current || ''), row.pass_hash)) fail(400, 'Purana password ghalat hai');
+  if (!checkPassword(String(body.current || ''), row.pass_hash)) fail(400, 'Current password is wrong');
   db.run('UPDATE users SET pass_hash = ? WHERE id = ?', hashPassword(password(body.password)), user.id);
   db.run('DELETE FROM sessions WHERE user_id = ?', user.id);
   startSession(db, config, res, user.id);
@@ -76,7 +76,7 @@ route('POST', '/api/password', 'user', ({ db, config, res, user, body }) => {
 route('PUT', '/api/profile', 'affiliate', ({ db, user, body }) => {
   db.run('UPDATE users SET phone = ?, social = ?, payout_method = ?, payout_account = ? WHERE id = ?',
     text(body.phone, 'Phone', { max: 30, min: 0 }), text(body.social, 'Social link', { max: 200, min: 0 }),
-    text(body.payout_method, 'Payment tareeqa', { max: 40, min: 0 }), text(body.payout_account, 'Account detail', { max: 200, min: 0 }), user.id);
+    text(body.payout_method, 'Payment method', { max: 40, min: 0 }), text(body.payout_account, 'Account detail', { max: 200, min: 0 }), user.id);
   return { ok: true };
 });
 
@@ -152,10 +152,10 @@ route('GET', '/api/products', 'user', ({ db, user }) => ({
 
 function productFields(body) {
   const handle = String(body.handle || '').trim().replace(/^.*\/products\//, '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
-  if (handle && !/^[\p{L}\p{N}_-]+$/u.test(handle)) fail(400, 'Product handle ya link sahi nahi hai');
-  if (!handle) fail(400, 'Shopify product ka link ya handle zaroori hai');
+  if (handle && !/^[\p{L}\p{N}_-]+$/u.test(handle)) fail(400, 'Product handle or link is not valid');
+  if (!handle) fail(400, 'Shopify product link or handle is required');
   return [
-    text(body.title, 'Product ka naam', { max: 200 }), handle, toMinor(number(body.price, 'Price')),
+    text(body.title, 'Product name', { max: 200 }), handle, toMinor(number(body.price, 'Price')),
     httpUrl(body.image_url, 'Image link'), optionalRate(body.commission_rate), body.active === false ? 0 : 1,
   ];
 }
@@ -192,7 +192,7 @@ route('POST', '/api/affiliates', 'admin', ({ db, body }) => ({ affiliate: create
 route('PUT', '/api/affiliates/:id', 'admin', ({ db, body, id }) => {
   const a = affiliateOf(db, id);
   if (body.status !== undefined) {
-    if (!['active', 'blocked'].includes(body.status)) fail(400, 'Status ghalat hai');
+    if (!['active', 'blocked'].includes(body.status)) fail(400, 'Invalid status');
     db.run('UPDATE users SET status = ? WHERE id = ?', body.status, a.id);
     if (body.status === 'blocked') db.run('DELETE FROM sessions WHERE user_id = ?', a.id);
   }
@@ -218,9 +218,9 @@ const pendingCodes = new Set();
 route('POST', '/api/discounts', 'admin', async ({ db, body, shopify }) => {
   const a = affiliateOf(db, body.affiliate_id);
   const code = text(body.code, 'Code', { max: 30, min: 3 }).toUpperCase();
-  if (!/^[A-Z0-9_-]+$/.test(code)) fail(400, 'Code mein sirf A-Z, 0-9, - aur _ chalte hain');
+  if (!/^[A-Z0-9_-]+$/.test(code)) fail(400, 'Code can only use A-Z, 0-9, - and _');
   const percent = number(body.percent, 'Discount %', { min: 1, max: 90 });
-  if (pendingCodes.has(code) || db.get('SELECT id FROM discounts WHERE code = ?', code)) fail(409, 'Yeh code pehle se bana hua hai');
+  if (pendingCodes.has(code) || db.get('SELECT id FROM discounts WHERE code = ?', code)) fail(409, 'This code already exists');
   pendingCodes.add(code);
   try {
     const gid = shopify.connected ? await shopify.createDiscount({ code, percent, title: `Affiliate ${a.name} - ${code}` }) : null;
@@ -250,7 +250,7 @@ route('GET', '/api/orders', 'user', ({ db, user }) => ({
 }));
 
 route('PUT', '/api/orders/:id', 'admin', ({ db, body, id }) => {
-  const review = { approve: 'approved', reject: 'rejected' }[body.decision] || fail(400, 'Faisla ghalat hai');
+  const review = { approve: 'approved', reject: 'rejected' }[body.decision] || fail(400, 'Invalid decision');
   found(db.get('SELECT shopify_id FROM orders WHERE shopify_id = ?', String(id)));
   db.run('UPDATE orders SET review = ? WHERE shopify_id = ?', review, String(id));
   return { ok: true };
@@ -267,10 +267,10 @@ route('GET', '/api/payouts', 'user', ({ db, user }) => ({
 
 route('POST', '/api/payouts', 'affiliate', ({ db, user }) => {
   const settings = db.settings();
-  if (!user.payout_method || !user.payout_account) fail(400, 'Pehle Settings mein apni payment detail save karein');
-  if (db.get("SELECT id FROM payouts WHERE affiliate_id = ? AND status = 'requested'", user.id)) fail(409, 'Aik request pehle se pending hai');
+  if (!user.payout_method || !user.payout_account) fail(400, 'Save your payment details in Settings first');
+  if (db.get("SELECT id FROM payouts WHERE affiliate_id = ? AND status = 'requested'", user.id)) fail(409, 'A request is already pending');
   const { available } = balance(db, user.id);
-  if (available <= 0 || available < toMinor(settings.min_payout)) fail(400, `Kam az kam ${settings.currency} ${settings.min_payout} hone chahiye`);
+  if (available <= 0 || available < toMinor(settings.min_payout)) fail(400, `You need at least ${settings.currency} ${settings.min_payout}`);
   db.run('INSERT INTO payouts (affiliate_id, amount, method, account, created_at) VALUES (?, ?, ?, ?, ?)',
     user.id, available, user.payout_method, user.payout_account, now());
   return { ok: true };
@@ -278,11 +278,11 @@ route('POST', '/api/payouts', 'affiliate', ({ db, user }) => {
 
 route('PUT', '/api/payouts/:id', 'admin', ({ db, body, id }) => {
   const p = found(db.get('SELECT * FROM payouts WHERE id = ?', id));
-  if (p.status !== 'requested') fail(409, 'Is request par faisla ho chuka hai');
-  if (!['paid', 'rejected'].includes(body.status)) fail(400, 'Status ghalat hai');
+  if (p.status !== 'requested') fail(409, 'This request has already been decided');
+  if (!['paid', 'rejected'].includes(body.status)) fail(400, 'Invalid status');
   // Request ke baad refund aa gaya ho to zyada payment rok dein
   if (body.status === 'paid' && balance(db, p.affiliate_id).available < 0) {
-    fail(409, 'Request ke baad refund/cancel hua hai. Is ko reject karein taake nayi raqam se request aaye.');
+    fail(409, 'A refund or cancellation happened after this request. Reject it so a new request comes with the new amount.');
   }
   db.run('UPDATE payouts SET status = ?, reference = ?, processed_at = ? WHERE id = ?',
     body.status, text(body.reference, 'Reference', { max: 100, min: 0 }), now(), id);
@@ -320,13 +320,13 @@ route('PUT', '/api/settings', 'admin', ({ db, body }) => {
   }
   if (clean.currency) {
     clean.currency = clean.currency.toUpperCase();
-    if (!/^[A-Z]{3}$/.test(clean.currency)) fail(400, 'Currency 3 letters ki ho, jaise PKR');
+    if (!/^[A-Z]{3}$/.test(clean.currency)) fail(400, 'Currency must be 3 letters, like PKR');
   }
   for (const [k, v] of Object.entries(clean)) db.setSetting(k, v);
   return { ok: true };
 });
 
 route('POST', '/api/shopify/webhooks', 'admin', async ({ config, shopify }) => {
-  if (!config.appUrl.startsWith('https:')) fail(400, 'Webhooks ke liye APP_URL https wala public address hona chahiye');
+  if (!config.appUrl.startsWith('https:')) fail(400, 'Webhooks need APP_URL to be a public https address');
   return { results: await shopify.registerWebhooks(`${config.appUrl}/webhooks/shopify`) };
 });

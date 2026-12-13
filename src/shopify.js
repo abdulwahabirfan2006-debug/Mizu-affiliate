@@ -7,16 +7,16 @@ export const REQUIRED_SCOPES = ['read_products', 'read_orders', 'write_discounts
 
 /** App start par: keys aur permissions check karo, webhooks khud lagao, aur nateeja log mein likho */
 export async function connectOnStart(config, shopify, log = console.log) {
-  if (!shopify.connected) return log('Shopify keys nahi lagin: sales tracking band hai.');
+  if (!shopify.connected) return log('Shopify keys not set: sales tracking is off.');
   try {
     const missing = await shopify.missingScopes();
-    log(missing.length ? `Shopify login OK, magar yeh scopes nahi mile: ${missing.join(', ')}` : 'Shopify login OK, saare scopes mil gaye.');
-    if (!config.appUrl.startsWith('https://')) return log('Webhooks ke liye APP_URL https wala hona chahiye.');
+    log(missing.length ? `Shopify login OK, but these scopes are missing: ${missing.join(', ')}` : 'Shopify login OK, all scopes granted.');
+    if (!config.appUrl.startsWith('https://')) return log('Webhooks need APP_URL to use https.');
     for (const r of await shopify.registerWebhooks(`${config.appUrl}/webhooks/shopify`)) {
       log(`Webhook ${r.topic}: ${r.ok ? 'OK' : 'FAIL'} (${r.message})`);
     }
   } catch (e) {
-    log(`Shopify connect nahi ho saka: ${e.message}`);
+    log(`Could not connect to Shopify: ${e.message}`);
   }
 }
 
@@ -60,7 +60,7 @@ export function createShopify(config, fetchImpl = fetch) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.access_token) {
-      fail(502, `Shopify login fail (${res.status}). Client ID/Secret check karein, aur app store par install ho.`);
+      fail(502, `Shopify login failed (${res.status}). Check the Client ID/Secret and that the app is installed on the store.`);
     }
     // 5 minute pehle hi naya token
     cached = { value: data.access_token, expires: Date.now() + ((data.expires_in || 86399) - 300) * 1000 };
@@ -68,7 +68,7 @@ export function createShopify(config, fetchImpl = fetch) {
   }
 
   async function graphql(query, variables = {}) {
-    if (!connected) fail(400, 'Shopify abhi connect nahi hai. Railway ke Variables mein keys dalein.');
+    if (!connected) fail(400, 'Shopify is not connected yet. Add the keys in Railway Variables.');
     let res;
     try {
       res = await fetchImpl(`https://${s.store}/admin/api/${s.apiVersion}/graphql.json`, {
@@ -79,7 +79,7 @@ export function createShopify(config, fetchImpl = fetch) {
       });
     } catch (e) {
       if (e.status) throw e;
-      fail(502, 'Shopify tak pohanch nahi ho saki. Store domain aur internet check karein.');
+      fail(502, 'Could not reach Shopify. Check the store domain and internet connection.');
     }
     const body = await res.json().catch(() => ({}));
     if (!res.ok || body.errors) {
@@ -121,7 +121,7 @@ export function createShopify(config, fetchImpl = fetch) {
   /** API keys ke baghair: store ki public product list (sirf live products) */
   async function importFromStorefront(db) {
     const base = db.settings().storefront_url;
-    if (!base) fail(400, 'Pehle Settings mein "Store link" dalein.');
+    if (!base) fail(400, 'Add the "Store link" in Settings first.');
     let count = 0;
     for (let page = 1; page <= 40; page++) {
       let list;
@@ -131,7 +131,7 @@ export function createShopify(config, fetchImpl = fetch) {
         });
         if (res.ok) list = (await res.json()).products;
       } catch { /* neeche error */ }
-      if (!Array.isArray(list)) fail(502, 'Store se products nahi mile. Store link check karein, aur store par password na laga ho.');
+      if (!Array.isArray(list)) fail(502, 'No products found on the store. Check the store link and make sure the store has no password.');
       for (const p of list) {
         const prices = (p.variants || []).map((v) => Number(v.price)).filter(Number.isFinite);
         const image = String(p.images?.[0]?.src || '');
@@ -203,7 +203,7 @@ export function createShopify(config, fetchImpl = fetch) {
         );
         const errors = data.webhookSubscriptionCreate.userErrors;
         const exists = errors.some((e) => /already been taken/i.test(e.message));
-        results.push({ topic, ok: !errors.length || exists, message: exists ? 'pehle se laga hua' : errors.map((e) => e.message).join('; ') || 'lag gaya' });
+        results.push({ topic, ok: !errors.length || exists, message: exists ? 'already set up' : errors.map((e) => e.message).join('; ') || 'set up' });
       }
       return results;
     },

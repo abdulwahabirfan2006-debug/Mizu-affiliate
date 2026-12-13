@@ -9,7 +9,7 @@ export const publicUser = (db, id) => db.get(`SELECT ${PUBLIC_USER} FROM users W
 export function ensureAdmin(db, config) {
   if (db.get("SELECT id FROM users WHERE role = 'admin'")) return false;
   if (!config.adminEmail || config.adminPassword.length < 10) {
-    throw new Error('.env mein ADMIN_EMAIL aur ADMIN_PASSWORD (kam az kam 10 characters) set karein.');
+    throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD (at least 10 characters) in .env.');
   }
   db.run(
     "INSERT INTO users (role, name, email, pass_hash, status, created_at) VALUES ('admin', 'Admin', ?, ?, 'active', ?)",
@@ -61,5 +61,5 @@ export function rateLimit(key, max, windowMs) {
   if (buckets.size > 5000) for (const [k, v] of buckets) if (v.reset < t) buckets.delete(k);
   const b = buckets.get(key);
   if (!b || b.reset < t) { buckets.set(key, { n: 1, reset: t + windowMs }); return; }
-  if (++b.n > max) fail(429, 'Bohat zyada koshishen. Thori dair baad dobara karein.');
+  if (++b.n > max) fail(429, 'Too many attempts. Try again in a little while.');
 }

@@ -274,7 +274,7 @@ test('API keys ke baghair products store ki public list se aate hain', async (t)
   assert.deepEqual({ ...db.get("SELECT commission_rate, active FROM products WHERE shopify_id = '1'") }, { commission_rate: 15, active: 0 });
 
   const broken = createShopify(loadConfig({ SHOPIFY_STORE: '', SHOPIFY_ACCESS_TOKEN: '' }), async () => new Response('<html>', { status: 200 }));
-  await assert.rejects(broken.importProducts(db), /products nahi mile/);
+  await assert.rejects(broken.importProducts(db), /No products found/);
 });
 
 test('khaali logo aur store link default par rehte hain', (t) => {
@@ -301,14 +301,14 @@ test('start par scopes check hote hain aur webhooks khud lagte hain', async () =
   const config = loadConfig({ APP_URL: 'https://app.example', SHOPIFY_STORE: STORE, SHOPIFY_CLIENT_ID: 'id', SHOPIFY_CLIENT_SECRET: SECRET, SHOPIFY_ACCESS_TOKEN: '' });
   const lines = [];
   await connectOnStart(config, createShopify(config, fetchImpl), (l) => lines.push(l));
-  assert.match(lines[0], /scopes nahi mile: read_orders$/);
+  assert.match(lines[0], /scopes are missing: read_orders$/);
   assert.equal(hooks.length, 4);
   assert.equal(hooks[0].webhookSubscription.uri, 'https://app.example/webhooks/shopify');
   assert.equal(lines.filter((l) => / OK /.test(l)).length, 4);
 
   const failing = [];
   await connectOnStart(config, createShopify(config, async () => new Response('{}', { status: 401 })), (l) => failing.push(l));
-  assert.match(failing[0], /Shopify connect nahi ho saka: Shopify login fail \(401\)/);
+  assert.match(failing[0], /Could not connect to Shopify: Shopify login failed \(401\)/);
 });
 
 test('robots.txt aur sitemap Google ke liye', async (t) => {

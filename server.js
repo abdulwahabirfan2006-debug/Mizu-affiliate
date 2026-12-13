@@ -11,7 +11,7 @@ async function firstImport(config, db) {
     const sample = db.get('SELECT title, price FROM products WHERE shopify_id IS NOT NULL ORDER BY id LIMIT 1');
     console.log(`Shopify se ${total} products import hue.${sample ? ` Misal: ${sample.title} = ${sample.price / 100}` : ''}`);
   } catch (e) {
-    console.error(`Products import nahi ho sake: ${e.message}`);
+    console.error(`Products could not be imported: ${e.message}`);
   }
 }
 
@@ -20,11 +20,11 @@ try {
   const db = openDb(config.dbPath);
   const server = createApp({ config, db });
   server.listen(config.port, () => {
-    console.log(`Mizu Affiliate Program chal raha hai: ${config.appUrl}`);
+    console.log(`Mizu Affiliate Program is running: ${config.appUrl}`);
     firstImport(config, db);
     connectOnStart(config, createShopify(config));
   });
 } catch (e) {
-  console.error(`Start nahi ho saka: ${e.message}`);
+  console.error(`Could not start: ${e.message}`);
   process.exit(1);
 }

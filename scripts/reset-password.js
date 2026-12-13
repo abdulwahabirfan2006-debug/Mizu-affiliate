@@ -10,7 +10,7 @@ if (!mail || !pass || pass.length < 10) {
 }
 const db = openDb(loadConfig().dbPath);
 const user = db.get('SELECT id FROM users WHERE email = ?', mail.toLowerCase());
-if (!user) { console.error('Is email ka account nahi mila'); process.exit(1); }
+if (!user) { console.error('No account found with this email'); process.exit(1); }
 db.run('UPDATE users SET pass_hash = ? WHERE id = ?', hashPassword(pass), user.id);
 db.run('DELETE FROM sessions WHERE user_id = ?', user.id);
-console.log('Password badal gaya');
+console.log('Password changed');
