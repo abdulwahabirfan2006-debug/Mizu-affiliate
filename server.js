@@ -5,7 +5,9 @@ import { createShopify, connectOnStart } from './src/shopify.js';
 
 /** Pehli dafa products khud le aao, taake dashboard khaali na ho */
 async function firstImport(config, db) {
-  if (db.get('SELECT 1 AS x FROM products WHERE shopify_id IS NOT NULL LIMIT 1')) return;
+  const has = db.get('SELECT 1 AS x FROM products WHERE shopify_id IS NOT NULL LIMIT 1');
+  // Also re-import once so older products get their variant id for add-to-cart links
+  if (has && !db.get("SELECT 1 AS x FROM products WHERE shopify_id IS NOT NULL AND variant_id = '' LIMIT 1")) return;
   try {
     const total = await createShopify(config).importProducts(db);
     const sample = db.get('SELECT title, price FROM products WHERE shopify_id IS NOT NULL ORDER BY id LIMIT 1');

@@ -23,6 +23,7 @@ export function loadConfig(overrides = {}) {
     dbPath: env.DB_PATH ? path.resolve(ROOT, env.DB_PATH) : path.join(ROOT, 'data', 'app.db'),
     adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase(),
     adminPassword: env.ADMIN_PASSWORD || '',
+    google: { clientId: (env.GOOGLE_CLIENT_ID || '').trim(), clientSecret: (env.GOOGLE_CLIENT_SECRET || '').trim() },
     trustProxy: env.TRUST_PROXY === '1',
     shopify: {
       store: (env.SHOPIFY_STORE || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^your-store\.myshopify\.com$/, ''),

@@ -1,7 +1,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
 const modal = $('#modal');
-const state = { user: null, settings: {}, appUrl: '', days: 30, metric: 'sales', table: false, data: null, authMode: 'login' };
+const state = { user: null, settings: {}, appUrl: '', google: false, days: 30, metric: 'sales', table: false, data: null, authMode: 'login' };
 
 // ---------- Safe HTML ----------
 class Safe { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -32,7 +32,7 @@ const brand = () => html`<div class="brand">${state.settings.logo_url ? html`<im
 const rulesList = () => html`<ul class="rules">${state.settings.rules.split('\n').filter((r) => r.trim()).map((r) => html`<li>${r}</li>`)}</ul>`;
 // Ask Shopify for a smaller image so it loads fast on mobile
 const thumbUrl = (url) => (url.includes('cdn.shopify.com') ? `${url}${url.includes('?') ? '&' : '?'}width=600` : url);
-const link = (productId) => `${state.appUrl}/r/${state.user.code}${productId ? `?p=${productId}` : ''}`;
+const link = (productId, cart) => `${state.appUrl}/r/${state.user.code}${productId ? `?p=${productId}${cart ? '&cart=1' : ''}` : ''}`;
 
 let toastTimer;
 function toast(message, error) {
@@ -185,7 +185,7 @@ const pages = {
           <div class="body"><div><h3>${p.title}</h3><div class="muted small">${count(p.clicks)} clicks${!p.active && ' (hidden)'}</div></div>
             <div class="price"><b>${money(p.price)}</b>${rate != null ? html`<span class="chip ok">${rate}% commission</span>` : html`<span class="chip off">Default rate</span>`}</div>
             ${isAdmin() ? html`<div class="row"><button class="ghost mini" data-act="product" data-id="${p.id}">Edit</button><button class="danger mini" data-act="delete-product" data-id="${p.id}">Delete</button></div>`
-              : html`<div><div class="muted small">About ${money(Math.round((p.price * rate) / 100))} per sale</div><button data-act="copy" data-v="${link(p.id)}" style="width:100%;margin-top:8px">Copy affiliate link</button></div>`}
+              : html`<div><div class="muted small">About ${money(Math.round((p.price * rate) / 100))} per sale</div><button data-act="copy" data-v="${link(p.id)}" style="width:100%;margin-top:8px">Copy affiliate link</button>${p.variant_id && html`<button class="ghost cart-btn" data-act="copy" data-v="${link(p.id, true)}" title="This link puts the product straight into the buyer's cart"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2.5 3.5h2.6l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L21 8H6"/></svg>Copy add-to-cart link</button>`}</div>`}
           </div></article>`;
       })}</div>` : html`<section class="panel">${isAdmin() ? empty('No products yet', 'Import them from Shopify or add them by hand.') : empty('No products yet', 'Products will appear here as soon as the store adds them.')}</section>`}`;
   },
@@ -269,7 +269,7 @@ const pages = {
     return html`${head('Settings', 'Program rules and Shopify connection')}<div class="two">
       <section class="panel"><header><h2>Program</h2></header><form data-form="settings">
         ${field('Program name', 'store_name', `required maxlength="60" ${val(s.store_name)}`)}
-        ${field('Logo link', 'logo_url', `type="url" ${val(s.logo_url)}`, 'Leave empty to use the website logo')}
+        ${field('Logo link', 'logo_url', `type="url" ${val(s.logo_url === '/logo.png' ? '' : s.logo_url)}`, 'Leave empty to use the round Mizu logo')}
         <label>Rules<textarea name="rules" rows="7" maxlength="3000">${s.rules}</textarea><small>One rule per line. If you change the commission %, change it here too.</small></label>
         ${field('Store link', 'storefront_url', `type="url" placeholder="https://yourstore.com" ${val(s.storefront_url)}`, 'Affiliate links send customers here. Products are also imported from here')}
         <div class="fields">${num('Default commission %', 'default_commission')}${field('Currency', 'currency', `required maxlength="3" ${val(s.currency)}`)}
@@ -304,6 +304,7 @@ function authScreen() {
       <div><h1>Share. Sell. Earn.</h1><p>Share your link or discount code. Earn ${state.settings.default_commission}% commission on every sale, with every rupee tracked on your dashboard.</p><p>This is the affiliate program of <a href="https://www.mizupk.com" target="_blank" rel="noopener">Mizu (mizupk.com)</a>, for creators in Pakistan.</p></div>
       <ol class="flow"><li><span>Step one</span><b>Join</b></li><li><span>Then</span><b>Share link</b></li><li><span>On each order</span><b>Commission</b></li><li class="now"><span>Finally</span><b>Payout</b></li></ol></section>
     <section class="formside"><div><h2>${signup ? 'Become an affiliate' : 'Login'}</h2>
+      ${state.google && html`<button type="button" class="google" data-act="google"><svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.8 6.1C12.3 13.6 17.6 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.4-4.1 7-10.1 7-17.6z"/><path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.3.8-4.7l-7.8-6.1C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.8l7.8-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.4 0-11.7-4.1-13.6-9.8l-7.8 6.1C6.6 42.6 14.6 48 24 48z"/></svg>${signup ? 'Apply with Google' : 'Continue with Google'}</button>${signup && state.settings.rules ? html`<p class="small muted">Read and tick the rules below first.</p>` : ''}<div class="or">or with email</div>`}
       <form data-form="${signup ? 'signup' : 'login'}">
         ${signup && field('Full name', 'name', 'required maxlength="60" autocomplete="name"')}
         ${field('Email', 'email', 'type="email" required autocomplete="email"')}
@@ -340,9 +341,24 @@ async function show() {
 
 async function boot() {
   const me = await api('/me');
-  Object.assign(state, { user: me.user, settings: me.settings, appUrl: me.appUrl });
+  Object.assign(state, { user: me.user, settings: me.settings, appUrl: me.appUrl, google: me.google });
   show();
+  const auth = new URLSearchParams(location.search).get('auth');
+  if (auth && GOOGLE_MESSAGES[auth]) {
+    history.replaceState(null, '', `/${location.hash}`);
+    toast(...GOOGLE_MESSAGES[auth]);
+  }
 }
+
+/** Messages after coming back from Google sign-in: [text, isError] */
+const GOOGLE_MESSAGES = {
+  applied: ['Application received. You can log in once you are approved.'],
+  pending: ['Your account is still awaiting approval', true],
+  blocked: ['This account is blocked', true],
+  rules: ['No account with this Google email yet. Tick the rules box, then apply with Google.', true],
+  failed: ['Google sign-in did not work. Please try again.', true],
+  off: ['Google sign-in is not set up yet.', true],
+};
 
 // ---------- Actions ----------
 const actions = {
@@ -350,6 +366,11 @@ const actions = {
   retry: () => show(),
   auth: () => { state.authMode = state.authMode === 'login' ? 'signup' : 'login'; authScreen(); },
   copy: (el) => copy(el.dataset.v),
+  google: () => {
+    const box = $('[name="accept_rules"]');
+    if (box && !box.checked) { box.focus(); return toast('Tick the rules box first', true); }
+    location.href = `/auth/google${state.authMode === 'signup' ? '?accept=1' : ''}`;
+  },
   logout: async () => { await api('/logout', 'POST'); state.user = null; location.hash = ''; await boot(); },
   days: (el) => { state.days = Number(el.dataset.v); show(); },
   metric: (el) => { state.metric = el.dataset.v; redrawChart(); },

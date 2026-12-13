@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 export const DEFAULT_SETTINGS = {
   store_name: 'Mizu Affiliate Program',
-  logo_url: 'https://cdn.shopify.com/s/files/1/0998/8236/9316/files/WhatsApp_Image_2025-11-14_at_08.16.20_6796405b_9c683f4e-9120-45cf-8ace-00010b1a64ba.png?v=1787073195',
+  logo_url: '/logo.png',
   rules: [
     'Commission is 10%.',
     'No commission if the order is not delivered, is cancelled, or the parcel is returned.',
@@ -130,6 +130,12 @@ export function openDb(file) {
   const raw = new DatabaseSync(file);
   raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   raw.exec(SCHEMA);
+  // Variant id lets an affiliate link put the product straight into the cart
+  if (!raw.prepare('PRAGMA table_info(products)').all().some((c) => c.name === 'variant_id')) {
+    raw.exec("ALTER TABLE products ADD COLUMN variant_id TEXT NOT NULL DEFAULT ''");
+  }
+  // The old website logo was saved as the logo link; switch it to the round logo
+  raw.prepare("DELETE FROM settings WHERE key = 'logo_url' AND value LIKE 'https://cdn.shopify.com/s/files/1/0998/8236/9316/files/WhatsApp_Image_2025-11-14%'").run();
   const saved = raw.prepare("SELECT value FROM settings WHERE key = 'rules'").get();
   if (saved) {
     const english = saved.value.split('\n').map((l) => RULES_EN[l.trim()] ?? l).join('\n');

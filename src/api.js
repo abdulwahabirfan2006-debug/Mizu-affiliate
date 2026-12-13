@@ -27,7 +27,7 @@ const publicSettings = (db) => {
 
 // ---------- Auth ----------
 route('GET', '/api/me', 'public', ({ db, config, user }) => ({
-  user, settings: publicSettings(db), appUrl: config.appUrl,
+  user, settings: publicSettings(db), appUrl: config.appUrl, google: Boolean(config.google.clientId && config.google.clientSecret),
 }));
 
 route('POST', '/api/login', 'public', ({ db, config, res, body, ip }) => {

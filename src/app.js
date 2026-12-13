@@ -7,12 +7,14 @@ import { currentUser, ensureAdmin } from './auth.js';
 import { matchRoute } from './api.js';
 import { createShopify, verifyWebhook } from './shopify.js';
 import { handleOrder, handleRefund } from './orders.js';
+import { createGoogle } from './google.js';
 
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
+  '/logo.png': ['logo.png', 'image/png'],
 };
 const BOTS = /(?<!cu)bot|crawl|spider|slurp|facebookexternalhit|^whatsapp\/|link.?preview|headless|curl\/|wget|python-requests/i;
 
@@ -37,6 +39,7 @@ function send(res, status, body, type = 'application/json; charset=utf-8', heade
 export function createApp({ config, db, fetchImpl }) {
   ensureAdmin(db, config);
   const shopify = createShopify(config, fetchImpl);
+  const google = createGoogle({ config, db, fetchImpl });
   const ipSalt = db.secret('ip_salt', () => randomId(24));
 
   const clientIp = (req) =>
@@ -48,7 +51,10 @@ export function createApp({ config, db, fetchImpl }) {
     const base = settings.storefront_url;
     const product = db.get('SELECT * FROM products WHERE id = ? AND active = 1', Number(url.searchParams.get('p')) || 0);
     const affiliate = db.get("SELECT id, code FROM users WHERE code = ? AND status = 'active'", code.toUpperCase());
-    let target = product ? `/products/${encodeURIComponent(product.handle)}` : '/';
+    const toCart = url.searchParams.get('cart') === '1' && product?.variant_id;
+    const addToCart = (extra = '', back = '/cart') =>
+      `/cart/add?id=${encodeURIComponent(product.variant_id)}&quantity=1${extra}&return_to=${encodeURIComponent(back)}`;
+    let target = toCart ? addToCart() : product ? `/products/${encodeURIComponent(product.handle)}` : '/';
     const ua = String(req.headers['user-agent'] || '');
 
     if (affiliate && req.method === 'GET' && ua && !BOTS.test(ua)) {
@@ -59,7 +65,11 @@ export function createApp({ config, db, fetchImpl }) {
       try { referrer = new URL(req.headers.referer).hostname; } catch { /* referrer nahi */ }
       db.run('INSERT INTO clicks (id, affiliate_id, product_id, visitor_hash, is_unique, referrer, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
         id, affiliate.id, product?.id ?? null, visitor, seen ? 0 : 1, referrer, now());
-      target += `?aff=${affiliate.code}&clk=${id}`;
+      if (toCart) {
+        // Line item properties carry the affiliate mark into the order; the tracker also saves it on the cart page
+        const mark = `&properties%5B_aff_ref%5D=${affiliate.code}&properties%5B_aff_click%5D=${id}`;
+        target = addToCart(mark, `/cart?aff=${affiliate.code}&clk=${id}`);
+      } else target += `?aff=${affiliate.code}&clk=${id}`;
       const discount = settings.auto_apply_discount &&
         db.get("SELECT code FROM discounts WHERE affiliate_id = ? AND status = 'synced' ORDER BY id DESC", affiliate.id);
       if (discount) target = `/discount/${encodeURIComponent(discount.code)}?redirect=${encodeURIComponent(target)}`;
@@ -91,6 +101,8 @@ export function createApp({ config, db, fetchImpl }) {
     if (link && ['GET', 'HEAD'].includes(req.method)) return click(req, res, link[1], url);
 
     if (p === '/webhooks/shopify' && req.method === 'POST') return webhook(req, res);
+    if (p === '/auth/google' && req.method === 'GET') return google.start(req, res, url);
+    if (p === '/auth/google/callback' && req.method === 'GET') return google.callback(req, res, url);
 
     if (p === '/tracker.js' && req.method === 'GET') {
       const js = fs.readFileSync(path.join(ROOT, 'public', 'tracker.js'), 'utf8').replace('__COOKIE_DAYS__', String(db.settings().cookie_days));

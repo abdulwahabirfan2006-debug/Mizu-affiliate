@@ -283,7 +283,7 @@ test('khaali logo aur store link default par rehte hain', (t) => {
   db.setSetting('logo_url', '');
   db.setSetting('storefront_url', '');
   assert.equal(db.settings().storefront_url, 'https://www.mizupk.com');
-  assert.match(db.settings().logo_url, /^https:\/\/cdn\.shopify\.com\//);
+  assert.equal(db.settings().logo_url, '/logo.png');
 });
 
 test('start par scopes check hote hain aur webhooks khud lagte hain', async () => {
@@ -335,4 +335,23 @@ test('home page par Google ka title, canonical aur favicon', async (t) => {
   const icon = await client()('/favicon.svg');
   assert.equal(icon.status, 200);
   assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
+});
+
+test('add-to-cart link puts the product in the cart and the order is credited', async (t) => {
+  const s = await setup();
+  t.after(() => s.server.close());
+  const aff = await s.makeAffiliate('cartuser');
+  s.db.run("INSERT INTO products (shopify_id, title, handle, price, variant_id, created_at) VALUES ('555', 'Shelf', 'shelf', 100000, '9001', ?)", new Date().toISOString());
+  const p = s.db.get("SELECT id FROM products WHERE shopify_id = '555'");
+  const to = new URL(await s.click(aff, 'Mozilla/5.0 Chrome', `?p=${p.id}&cart=1`));
+  assert.equal(to.pathname, '/cart/add');
+  assert.equal(to.searchParams.get('id'), '9001');
+  assert.equal(to.searchParams.get('properties[_aff_ref]'), aff.code);
+  const clk = to.searchParams.get('properties[_aff_click]');
+  assert.equal(to.searchParams.get('return_to'), `/cart?aff=${aff.code}&clk=${clk}`);
+  await s.hook('orders/create', order(4401, { line_items: [{ id: 1, product_id: 555, title: 'Shelf', price: '1000.00', quantity: 1, properties: [{ name: '_aff_ref', value: aff.code }, { name: '_aff_click', value: clk }] }] }));
+  assert.equal((await aff.as('/api/orders')).data.orders.length, 1);
+  // A product without a variant id falls back to the product page
+  s.db.run("UPDATE products SET variant_id = '' WHERE id = ?", p.id);
+  assert.match(await s.click(aff, 'Mozilla/5.0 Chrome', `?p=${p.id}&cart=1`), /\/products\/shelf\?aff=/);
 });
