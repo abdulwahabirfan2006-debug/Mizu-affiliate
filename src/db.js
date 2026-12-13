@@ -45,6 +45,17 @@ CREATE TABLE IF NOT EXISTS clicks (
 );
 CREATE INDEX IF NOT EXISTS clicks_aff ON clicks(affiliate_id, created_at);
 CREATE INDEX IF NOT EXISTS clicks_visitor ON clicks(visitor_hash, affiliate_id, created_at);
+CREATE TABLE IF NOT EXISTS cart_adds (
+  id INTEGER PRIMARY KEY,
+  click_id TEXT NOT NULL,
+  affiliate_id INTEGER NOT NULL REFERENCES users(id),
+  product_id INTEGER,
+  variant_id TEXT NOT NULL DEFAULT '',
+  quantity INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cart_adds_aff ON cart_adds(affiliate_id, created_at);
+CREATE INDEX IF NOT EXISTS cart_adds_click ON cart_adds(click_id, created_at);
 CREATE TABLE IF NOT EXISTS discounts (
   id INTEGER PRIMARY KEY,
   affiliate_id INTEGER NOT NULL REFERENCES users(id),
@@ -130,10 +141,6 @@ export function openDb(file) {
   const raw = new DatabaseSync(file);
   raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   raw.exec(SCHEMA);
-  // Variant id lets an affiliate link put the product straight into the cart
-  if (!raw.prepare('PRAGMA table_info(products)').all().some((c) => c.name === 'variant_id')) {
-    raw.exec("ALTER TABLE products ADD COLUMN variant_id TEXT NOT NULL DEFAULT ''");
-  }
   // The old website logo was saved as the logo link; switch it to the round logo
   raw.prepare("DELETE FROM settings WHERE key = 'logo_url' AND value LIKE 'https://cdn.shopify.com/s/files/1/0998/8236/9316/files/WhatsApp_Image_2025-11-14%'").run();
   const saved = raw.prepare("SELECT value FROM settings WHERE key = 'rules'").get();

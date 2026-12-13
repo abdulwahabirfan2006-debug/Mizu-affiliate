@@ -337,21 +337,31 @@ test('home page par Google ka title, canonical aur favicon', async (t) => {
   assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
 });
 
-test('add-to-cart link puts the product in the cart and the order is credited', async (t) => {
+test('add to cart from an affiliate link is counted for that creator, like clicks', async (t) => {
   const s = await setup();
   t.after(() => s.server.close());
-  const aff = await s.makeAffiliate('cartuser');
-  s.db.run("INSERT INTO products (shopify_id, title, handle, price, variant_id, created_at) VALUES ('555', 'Shelf', 'shelf', 100000, '9001', ?)", new Date().toISOString());
+  const aff = await s.makeAffiliate('carter');
+  s.db.run("INSERT INTO products (shopify_id, title, handle, price, created_at) VALUES ('555', 'Shelf', 'shelf', 100000, ?)", new Date().toISOString());
   const p = s.db.get("SELECT id FROM products WHERE shopify_id = '555'");
-  const to = new URL(await s.click(aff, 'Mozilla/5.0 Chrome', `?p=${p.id}&cart=1`));
-  assert.equal(to.pathname, '/cart/add');
-  assert.equal(to.searchParams.get('id'), '9001');
-  assert.equal(to.searchParams.get('properties[_aff_ref]'), aff.code);
-  const clk = to.searchParams.get('properties[_aff_click]');
-  assert.equal(to.searchParams.get('return_to'), `/cart?aff=${aff.code}&clk=${clk}`);
-  await s.hook('orders/create', order(4401, { line_items: [{ id: 1, product_id: 555, title: 'Shelf', price: '1000.00', quantity: 1, properties: [{ name: '_aff_ref', value: aff.code }, { name: '_aff_click', value: clk }] }] }));
-  assert.equal((await aff.as('/api/orders')).data.orders.length, 1);
-  // A product without a variant id falls back to the product page
-  s.db.run("UPDATE products SET variant_id = '' WHERE id = ?", p.id);
-  assert.match(await s.click(aff, 'Mozilla/5.0 Chrome', `?p=${p.id}&cart=1`), /\/products\/shelf\?aff=/);
+  const to = new URL(await s.click(aff, 'Mozilla/5.0 Chrome', `?p=${p.id}`));
+  const clk = to.searchParams.get('clk');
+  const base = `http://127.0.0.1:${s.server.address().port}`;
+  const beacon = (body) => fetch(`${base}/t/cart`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(body) });
+
+  const r = await beacon({ ref: aff.code, click: clk, product: '555', variant: '9001', qty: 2 });
+  assert.equal(r.status, 204);
+  assert.equal(r.headers.get('access-control-allow-origin'), '*');
+  await beacon({ ref: aff.code, click: clk, product: '555', variant: '9001', qty: 2 }); // same add reported twice
+  await beacon({ ref: aff.code, click: 'made-up', product: '555', variant: '1' }); // not a real click
+  await beacon({ ref: 'SOMEONE', click: clk, product: '555', variant: '2' }); // wrong creator
+  assert.equal(s.db.get('SELECT COUNT(*) AS n FROM cart_adds').n, 1);
+
+  const mine = (await aff.as('/api/overview?days=7')).data;
+  assert.equal(mine.totals.carts, 1);
+  assert.equal(mine.series.at(-1).carts, 1);
+  assert.equal((await aff.as('/api/products')).data.products.find((x) => x.id === p.id).carts, 1);
+  const admin = (await s.admin('/api/overview?days=7')).data;
+  assert.equal(admin.top.find((a) => a.code === aff.code).carts, 1);
+  const js = await (await fetch(`${base}/tracker.js`)).text();
+  assert.ok(js.includes(`'${'http://localhost:3999'}'`));
 });

@@ -29,7 +29,7 @@ export function verifyWebhook(config, rawBody, header) {
 }
 
 /** Naya product add karo, ya pehle wale ko update (commission aur chhupa/dikhna admin ka rehta hai) */
-function saveProduct(db, { id, title, handle, price, image, variant = '' }) {
+function saveProduct(db, { id, title, handle, price, image }) {
   // Haath se add kiya wohi product ho to usay jor do, duplicate na bane
   db.run(
     `UPDATE products SET shopify_id = ? WHERE id = (SELECT id FROM products WHERE shopify_id IS NULL AND handle = ? LIMIT 1)
@@ -37,10 +37,10 @@ function saveProduct(db, { id, title, handle, price, image, variant = '' }) {
     id, handle, id,
   );
   db.run(
-    `INSERT INTO products (shopify_id, title, handle, price, image_url, variant_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO products (shopify_id, title, handle, price, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(shopify_id) DO UPDATE SET title = excluded.title, handle = excluded.handle,
-       price = excluded.price, image_url = excluded.image_url, variant_id = excluded.variant_id`,
-    id, title, handle, toMinor(price), image, String(variant || ''), now(),
+       price = excluded.price, image_url = excluded.image_url`,
+    id, title, handle, toMinor(price), image, now(),
   );
 }
 
@@ -101,7 +101,6 @@ export function createShopify(config, fetchImpl = fetch) {
               legacyResourceId title handle
               featuredMedia { preview { image { url } } }
               priceRangeV2 { minVariantPrice { amount } }
-              variants(first: 1) { nodes { legacyResourceId } }
             }
           }
         }`,
@@ -111,7 +110,6 @@ export function createShopify(config, fetchImpl = fetch) {
         saveProduct(db, {
           id: String(p.legacyResourceId), title: p.title, handle: p.handle,
           price: p.priceRangeV2.minVariantPrice.amount, image: p.featuredMedia?.preview?.image?.url || '',
-          variant: p.variants?.nodes?.[0]?.legacyResourceId || '',
         });
         count++;
       }
@@ -140,7 +138,6 @@ export function createShopify(config, fetchImpl = fetch) {
         saveProduct(db, {
           id: String(p.id), title: String(p.title), handle: String(p.handle),
           price: prices.length ? Math.min(...prices) : 0, image: image.startsWith('https://') ? image : '',
-          variant: p.variants?.[0]?.id ? String(p.variants[0].id) : '',
         });
         count++;
       }

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './config.js';
 import { HttpError, fail, randomId, sha256, now, daysAgo } from './util.js';
-import { currentUser, ensureAdmin } from './auth.js';
+import { currentUser, ensureAdmin, rateLimit } from './auth.js';
 import { matchRoute } from './api.js';
 import { createShopify, verifyWebhook } from './shopify.js';
 import { handleOrder, handleRefund } from './orders.js';
@@ -51,10 +51,7 @@ export function createApp({ config, db, fetchImpl }) {
     const base = settings.storefront_url;
     const product = db.get('SELECT * FROM products WHERE id = ? AND active = 1', Number(url.searchParams.get('p')) || 0);
     const affiliate = db.get("SELECT id, code FROM users WHERE code = ? AND status = 'active'", code.toUpperCase());
-    const toCart = url.searchParams.get('cart') === '1' && product?.variant_id;
-    const addToCart = (extra = '', back = '/cart') =>
-      `/cart/add?id=${encodeURIComponent(product.variant_id)}&quantity=1${extra}&return_to=${encodeURIComponent(back)}`;
-    let target = toCart ? addToCart() : product ? `/products/${encodeURIComponent(product.handle)}` : '/';
+    let target = product ? `/products/${encodeURIComponent(product.handle)}` : '/';
     const ua = String(req.headers['user-agent'] || '');
 
     if (affiliate && req.method === 'GET' && ua && !BOTS.test(ua)) {
@@ -65,17 +62,41 @@ export function createApp({ config, db, fetchImpl }) {
       try { referrer = new URL(req.headers.referer).hostname; } catch { /* referrer nahi */ }
       db.run('INSERT INTO clicks (id, affiliate_id, product_id, visitor_hash, is_unique, referrer, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
         id, affiliate.id, product?.id ?? null, visitor, seen ? 0 : 1, referrer, now());
-      if (toCart) {
-        // Line item properties carry the affiliate mark into the order; the tracker also saves it on the cart page
-        const mark = `&properties%5B_aff_ref%5D=${affiliate.code}&properties%5B_aff_click%5D=${id}`;
-        target = addToCart(mark, `/cart?aff=${affiliate.code}&clk=${id}`);
-      } else target += `?aff=${affiliate.code}&clk=${id}`;
+      target += `?aff=${affiliate.code}&clk=${id}`;
       const discount = settings.auto_apply_discount &&
         db.get("SELECT code FROM discounts WHERE affiliate_id = ? AND status = 'synced' ORDER BY id DESC", affiliate.id);
       if (discount) target = `/discount/${encodeURIComponent(discount.code)}?redirect=${encodeURIComponent(target)}`;
     }
     res.writeHead(302, { Location: base + target, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer-when-downgrade' });
     res.end();
+  }
+
+  /** The store's tracker reports an "Add to cart" by a visitor who came through an affiliate link */
+  async function cartAdd(req, res) {
+    const cors = { 'Access-Control-Allow-Origin': '*' };
+    if (req.method === 'OPTIONS') return send(res, 204, '', 'text/plain', { ...cors, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' });
+    rateLimit(`cart:${clientIp(req)}`, 60, 60 * 60000);
+    let body = {};
+    try { body = JSON.parse((await readBody(req, 2000)).toString('utf8')); } catch { /* ignored below */ }
+    const ref = String(body?.ref || '').toUpperCase();
+    const clickId = String(body?.click || '');
+    const variant = String(body?.variant || '').replace(/\D/g, '').slice(0, 20);
+    const settings = db.settings();
+    const click = ref && clickId && db.get(
+      `SELECT c.id, c.affiliate_id FROM clicks c JOIN users u ON u.id = c.affiliate_id
+       WHERE c.id = ? AND u.code = ? AND u.status = 'active' AND c.created_at >= ?`,
+      clickId, ref, daysAgo(settings.cookie_days),
+    );
+    // Some themes report one add twice (AJAX and form); count it once
+    const repeat = click && db.get('SELECT 1 AS x FROM cart_adds WHERE click_id = ? AND variant_id = ? AND created_at >= ?',
+      click.id, variant, new Date(Date.now() - 15000).toISOString());
+    if (click && !repeat) {
+      const product = db.get('SELECT id FROM products WHERE shopify_id = ?', String(body.product || '').replace(/\D/g, ''));
+      const qty = Math.min(99, Math.max(1, Math.floor(Number(body.qty)) || 1));
+      db.run('INSERT INTO cart_adds (click_id, affiliate_id, product_id, variant_id, quantity, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        click.id, click.affiliate_id, product?.id ?? null, variant, qty, now());
+    }
+    return send(res, 204, '', 'text/plain', cors);
   }
 
   async function webhook(req, res) {
@@ -101,11 +122,12 @@ export function createApp({ config, db, fetchImpl }) {
     if (link && ['GET', 'HEAD'].includes(req.method)) return click(req, res, link[1], url);
 
     if (p === '/webhooks/shopify' && req.method === 'POST') return webhook(req, res);
+    if (p === '/t/cart' && ['POST', 'OPTIONS'].includes(req.method)) return cartAdd(req, res);
     if (p === '/auth/google' && req.method === 'GET') return google.start(req, res, url);
     if (p === '/auth/google/callback' && req.method === 'GET') return google.callback(req, res, url);
 
     if (p === '/tracker.js' && req.method === 'GET') {
-      const js = fs.readFileSync(path.join(ROOT, 'public', 'tracker.js'), 'utf8').replace('__COOKIE_DAYS__', String(db.settings().cookie_days));
+      const js = fs.readFileSync(path.join(ROOT, 'public', 'tracker.js'), 'utf8').replace('__COOKIE_DAYS__', String(db.settings().cookie_days)).replace('__APP_URL__', config.appUrl);
       return send(res, 200, js, 'text/javascript; charset=utf-8', { 'Cache-Control': 'public, max-age=300' });
     }
 

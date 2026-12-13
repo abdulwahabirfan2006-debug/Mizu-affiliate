@@ -96,6 +96,7 @@ route('GET', '/api/overview', 'user', ({ db, user, query }) => {
   const valid = "cancelled = 0 AND review != 'rejected'";
 
   const clicks = db.get(`SELECT COUNT(*) AS clicks, COALESCE(SUM(is_unique), 0) AS visitors FROM clicks WHERE created_at >= ?${filter}`, ...args);
+  const carts = db.get(`SELECT COUNT(*) AS carts FROM cart_adds WHERE created_at >= ?${filter}`, ...args);
   const sales = db.get(
     `SELECT COUNT(*) AS orders, COALESCE(SUM(sales), 0) AS sales, COALESCE(SUM(commission), 0) AS commission,
             COALESCE(SUM(method = 'link'), 0) AS by_link
@@ -104,10 +105,13 @@ route('GET', '/api/overview', 'user', ({ db, user, query }) => {
   const series = new Map();
   for (let i = 0; i < days; i++) {
     const d = dayOf(Date.now() - (days - 1 - i) * 86400000);
-    series.set(d, { date: d, clicks: 0, orders: 0, sales: 0, commission: 0 });
+    series.set(d, { date: d, clicks: 0, carts: 0, orders: 0, sales: 0, commission: 0 });
   }
   for (const r of db.all(`SELECT date(created_at, ?) AS d, COUNT(*) AS clicks FROM clicks WHERE created_at >= ?${filter} GROUP BY d`, shift, ...args)) {
     if (series.has(r.d)) series.get(r.d).clicks = r.clicks;
+  }
+  for (const r of db.all(`SELECT date(created_at, ?) AS d, COUNT(*) AS carts FROM cart_adds WHERE created_at >= ?${filter} GROUP BY d`, shift, ...args)) {
+    if (series.has(r.d)) series.get(r.d).carts = r.carts;
   }
   for (const r of db.all(
     `SELECT date(created_at, ?) AS d, COUNT(*) AS orders, SUM(sales) AS sales, SUM(commission) AS commission
@@ -117,7 +121,7 @@ route('GET', '/api/overview', 'user', ({ db, user, query }) => {
 
   const out = {
     days,
-    totals: { ...clicks, ...sales, conversion: clicks.visitors ? (sales.by_link / clicks.visitors) * 100 : 0 },
+    totals: { ...clicks, ...carts, ...sales, conversion: clicks.visitors ? (sales.by_link / clicks.visitors) * 100 : 0 },
     series: [...series.values()],
   };
   if (mine) {
@@ -126,11 +130,12 @@ route('GET', '/api/overview', 'user', ({ db, user, query }) => {
     out.top = db.all(
       `SELECT u.id, u.name, u.code,
         (SELECT COUNT(*) FROM clicks c WHERE c.affiliate_id = u.id AND c.created_at >= ?) AS clicks,
+        (SELECT COUNT(*) FROM cart_adds a WHERE a.affiliate_id = u.id AND a.created_at >= ?) AS carts,
         COUNT(o.shopify_id) AS orders, COALESCE(SUM(o.sales), 0) AS sales, COALESCE(SUM(o.commission), 0) AS commission
        FROM users u LEFT JOIN orders o ON o.affiliate_id = u.id AND o.created_at >= ? AND o.cancelled = 0
          AND o.review != 'rejected' AND (o.sales > 0 OR o.commission > 0)
        WHERE u.role = 'affiliate' AND u.status = 'active'
-       GROUP BY u.id ORDER BY sales DESC, clicks DESC LIMIT 5`, since, since);
+       GROUP BY u.id ORDER BY sales DESC, clicks DESC LIMIT 5`, since, since, since);
     out.todo = {
       affiliates: db.get("SELECT COUNT(*) AS n FROM users WHERE status = 'pending'").n,
       payouts: db.get("SELECT COUNT(*) AS n FROM payouts WHERE status = 'requested'").n,
@@ -144,9 +149,10 @@ route('GET', '/api/overview', 'user', ({ db, user, query }) => {
 route('GET', '/api/products', 'user', ({ db, user }) => ({
   products: db.all(
     `SELECT p.*,
-       (SELECT COUNT(*) FROM clicks c WHERE c.product_id = p.id ${user.role === 'affiliate' ? 'AND c.affiliate_id = ?' : ''}) AS clicks
+       (SELECT COUNT(*) FROM clicks c WHERE c.product_id = p.id ${user.role === 'affiliate' ? 'AND c.affiliate_id = ?' : ''}) AS clicks,
+       (SELECT COUNT(*) FROM cart_adds a WHERE a.product_id = p.id ${user.role === 'affiliate' ? 'AND a.affiliate_id = ?' : ''}) AS carts
      FROM products p ${user.role === 'affiliate' ? 'WHERE p.active = 1' : ''} ORDER BY p.id DESC`,
-    ...(user.role === 'affiliate' ? [user.id] : [])),
+    ...(user.role === 'affiliate' ? [user.id, user.id] : [])),
   myRate: user.role === 'affiliate' ? user.commission_rate ?? db.settings().default_commission : null,
 }));
 

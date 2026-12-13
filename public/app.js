@@ -32,7 +32,7 @@ const brand = () => html`<div class="brand">${state.settings.logo_url ? html`<im
 const rulesList = () => html`<ul class="rules">${state.settings.rules.split('\n').filter((r) => r.trim()).map((r) => html`<li>${r}</li>`)}</ul>`;
 // Ask Shopify for a smaller image so it loads fast on mobile
 const thumbUrl = (url) => (url.includes('cdn.shopify.com') ? `${url}${url.includes('?') ? '&' : '?'}width=600` : url);
-const link = (productId, cart) => `${state.appUrl}/r/${state.user.code}${productId ? `?p=${productId}${cart ? '&cart=1' : ''}` : ''}`;
+const link = (productId) => `${state.appUrl}/r/${state.user.code}${productId ? `?p=${productId}` : ''}`;
 
 let toastTimer;
 function toast(message, error) {
@@ -75,7 +75,7 @@ const val = (v) => `value="${esc(v)}"`;
 const buttons = (label) => html`<div class="row"><button>${label}</button><button type="button" class="ghost" data-act="close">Back</button></div>`;
 
 // ---------- Chart ----------
-const METRICS = { sales: 'Sales', commission: 'Commission', clicks: 'Clicks', orders: 'Orders' };
+const METRICS = { sales: 'Sales', commission: 'Commission', clicks: 'Clicks', carts: 'Add to carts', orders: 'Orders' };
 const isMoney = (m) => m === 'sales' || m === 'commission';
 const shortDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
@@ -154,8 +154,8 @@ const pages = {
     state.data = d;
     const t = d.totals;
     const stats = html`<div class="stats">${[
-      stat('Clicks', count(t.clicks)), stat('Unique visitors', count(t.visitors)), stat('Orders', count(t.orders)),
-      stat('Link conversion', `${t.conversion.toFixed(1)}%`), stat('Sales', money(t.sales)), stat(isAdmin() ? 'Commission' : 'Your commission', money(t.commission)),
+      stat('Clicks', count(t.clicks)), stat('Unique visitors', count(t.visitors)), stat('Add to carts', count(t.carts)), stat('Orders', count(t.orders)),
+      stat('Add-to-cart rate', `${(t.visitors ? (t.carts / t.visitors) * 100 : 0).toFixed(1)}%`), stat('Link conversion', `${t.conversion.toFixed(1)}%`), stat('Sales', money(t.sales)), stat(isAdmin() ? 'Commission' : 'Your commission', money(t.commission)),
     ]}</div>`;
     if (!isAdmin()) {
       const { orders } = await api('/orders');
@@ -169,7 +169,7 @@ const pages = {
       ${todo.length > 0 && html`<div class="notice row">${todo.map(([p, n, l]) => html`<a href="#${p}">${n} ${l}</a>`)}</div>`}
       ${stats}${chartPanel(d.series)}
       <section class="panel"><header><h2>Top affiliates</h2></header>${d.top.length ? table([
-        ['Affiliate', (a) => html`<b>${a.name}</b>`], ['Clicks', (a) => count(a.clicks), true], ['Orders', (a) => count(a.orders), true],
+        ['Affiliate', (a) => html`<b>${a.name}</b>`], ['Clicks', (a) => count(a.clicks), true], ['Add to carts', (a) => count(a.carts), true], ['Orders', (a) => count(a.orders), true],
         ['Sales', (a) => money(a.sales), true], ['Commission', (a) => money(a.commission), true],
       ], d.top) : empty('No affiliates yet', 'Affiliates can sign up themselves, or you can create their account.', html`<a href="#affiliates">Add affiliate</a>`)}</section>`;
   },
@@ -182,10 +182,10 @@ const pages = {
       ${d.products.length ? html`<div class="products">${d.products.map((p) => {
         const rate = p.commission_rate ?? d.myRate;
         return html`<article class="product"><div class="thumb">${p.title.slice(0, 1).toUpperCase()}${p.image_url && html`<img src="${thumbUrl(p.image_url)}" alt="" loading="lazy">`}</div>
-          <div class="body"><div><h3>${p.title}</h3><div class="muted small">${count(p.clicks)} clicks${!p.active && ' (hidden)'}</div></div>
+          <div class="body"><div><h3>${p.title}</h3><div class="muted small">${count(p.clicks)} clicks · ${count(p.carts)} add to carts${!p.active && ' (hidden)'}</div></div>
             <div class="price"><b>${money(p.price)}</b>${rate != null ? html`<span class="chip ok">${rate}% commission</span>` : html`<span class="chip off">Default rate</span>`}</div>
             ${isAdmin() ? html`<div class="row"><button class="ghost mini" data-act="product" data-id="${p.id}">Edit</button><button class="danger mini" data-act="delete-product" data-id="${p.id}">Delete</button></div>`
-              : html`<div><div class="muted small">About ${money(Math.round((p.price * rate) / 100))} per sale</div><button data-act="copy" data-v="${link(p.id)}" style="width:100%;margin-top:8px">Copy affiliate link</button>${p.variant_id && html`<button class="ghost cart-btn" data-act="copy" data-v="${link(p.id, true)}" title="This link puts the product straight into the buyer's cart"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/><path d="M2.5 3.5h2.6l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L21 8H6"/></svg>Copy add-to-cart link</button>`}</div>`}
+              : html`<div><div class="muted small">About ${money(Math.round((p.price * rate) / 100))} per sale</div><button data-act="copy" data-v="${link(p.id)}" style="width:100%;margin-top:8px">Copy affiliate link</button></div>`}
           </div></article>`;
       })}</div>` : html`<section class="panel">${isAdmin() ? empty('No products yet', 'Import them from Shopify or add them by hand.') : empty('No products yet', 'Products will appear here as soon as the store adds them.')}</section>`}`;
   },

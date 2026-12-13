@@ -67,6 +67,64 @@
     });
   }, true);
 
+  // Tell the affiliate app about each "Add to cart", so creators can see it like clicks
+  var APP = '__APP_URL__';
+  var pageProduct = function () { var m = window.ShopifyAnalytics && window.ShopifyAnalytics.meta; return m && m.product ? m.product.id : ''; };
+  function report(item) {
+    var body = JSON.stringify({
+      ref: saved.ref, click: saved.click, product: String((item && item.product_id) || pageProduct() || ''),
+      variant: String((item && (item.variant_id || item.id)) || ''), qty: Number(item && item.quantity) || 1
+    });
+    try {
+      if (navigator.sendBeacon && navigator.sendBeacon(APP + '/t/cart', body)) return;
+      fetch(APP + '/t/cart', { method: 'POST', body: body, mode: 'no-cors', keepalive: true });
+    } catch (e) {}
+  }
+  function reportResponse(text, fallback) {
+    var data = null;
+    try { data = JSON.parse(text); } catch (e) {}
+    if (data && (data.items || data.variant_id)) (data.items || [data]).forEach(report);
+    else report(fallback);
+  }
+  var isAdd = function (url) { return /\/cart\/add(\.js)?(\?|$)/.test(String(url || '')); };
+  var formItem = function (form) {
+    var id = form && form.querySelector('[name="id"]');
+    var qty = form && form.querySelector('[name="quantity"]');
+    return { variant_id: id ? id.value : '', quantity: qty ? qty.value : 1 };
+  };
+  var lastForm = null;
+  document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (!form || !form.getAttribute || !isAdd(form.getAttribute('action'))) return;
+    lastForm = form;
+    // A theme without AJAX leaves the page: report it here. AJAX themes are caught below.
+    setTimeout(function () { if (!event.defaultPrevented) report(formItem(form)); }, 0);
+  });
+  if (window.fetch) {
+    var realFetch = window.fetch;
+    window.fetch = function (input) {
+      var url = typeof input === 'string' ? input : input && input.url;
+      var result = realFetch.apply(this, arguments);
+      if (isAdd(url)) {
+        var form = lastForm;
+        result.then(function (r) {
+          if (r.ok) r.clone().text().then(function (t) { reportResponse(t, formItem(form)); });
+        }).catch(function () {});
+      }
+      return result;
+    };
+  }
+  var realOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (method, url) {
+    if (isAdd(url)) {
+      var form = lastForm;
+      this.addEventListener('load', function () {
+        if (this.status >= 200 && this.status < 300) reportResponse(this.responseText, formItem(form));
+      });
+    }
+    return realOpen.apply(this, arguments);
+  };
+
   sync();
   // Order ke baad naya cart banta hai: wapas aane par dobara likho
   window.addEventListener('pageshow', function (e) { if (e.persisted) sync(); });
