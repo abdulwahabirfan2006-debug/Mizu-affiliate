@@ -1,7 +1,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
 const modal = $('#modal');
-const state = { user: null, settings: {}, appUrl: '', google: false, days: 30, metric: 'sales', table: false, data: null, authMode: 'login' };
+const state = { search: '', user: null, settings: {}, appUrl: '', google: false, days: 30, metric: 'sales', table: false, data: null, authMode: 'login' };
 
 // ---------- Safe HTML ----------
 class Safe { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -21,7 +21,7 @@ function refresh(path) {
   request(path).then((data) => {
     const changed = JSON.stringify(cache.get(path)?.data) !== JSON.stringify(data);
     cache.set(path, { data, at: Date.now() });
-    const typing = document.activeElement?.closest?.('main form');
+    const typing = document.activeElement?.closest?.('main form, main .search');
     if (changed && state.user && !modal.open && !typing) show();
   }).catch(() => {}).finally(() => refreshing.delete(path));
 }
@@ -211,15 +211,16 @@ const pages = {
     state.data = d;
     const add = html`<button class="ghost" data-act="import">Import from Shopify</button><button data-act="product">Add product</button>`;
     return html`${head(isAdmin() ? 'Products' : 'My links', isAdmin() ? 'Products your affiliates can promote' : 'Copy a link, share it, earn commission on every sale', isAdmin() ? add : '')}
+      ${d.products.length > 0 && html`<form class="search" role="search"><label class="searchbox"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="search" name="q" value="${state.search}" placeholder="Search products, e.g. iPhone 15 cover" aria-label="Search products" autocomplete="off" enterkeyhint="search"></label></form>`}
       ${d.products.length ? html`<div class="products">${d.products.map((p) => {
         const rate = p.commission_rate ?? d.myRate;
-        return html`<article class="product"><div class="thumb">${p.title.slice(0, 1).toUpperCase()}${p.image_url && html`<img src="${thumbUrl(p.image_url)}" alt="" loading="lazy">`}</div>
+        return html`<article class="product" data-search="${p.title.toLowerCase()}"><div class="thumb">${p.title.slice(0, 1).toUpperCase()}${p.image_url && html`<img src="${thumbUrl(p.image_url)}" alt="" loading="lazy">`}</div>
           <div class="body"><div><h3>${p.title}</h3><div class="muted small">${count(p.clicks)} clicks · ${count(p.carts)} add to carts${!p.active && ' (hidden)'}</div></div>
             <div class="price"><b>${money(p.price)}</b>${rate != null ? html`<span class="chip ok">${rate}% commission</span>` : html`<span class="chip off">Default rate</span>`}</div>
             ${isAdmin() ? html`<div class="row"><button class="ghost mini" data-act="product" data-id="${p.id}">Edit</button><button class="danger mini" data-act="delete-product" data-id="${p.id}">Delete</button></div>`
               : html`<div><div class="muted small">About ${money(Math.round((p.price * rate) / 100))} per sale</div><button data-act="copy" data-v="${link(p.id)}" style="width:100%;margin-top:8px">Copy affiliate link</button></div>`}
           </div></article>`;
-      })}</div>` : html`<section class="panel">${isAdmin() ? empty('No products yet', 'Import them from Shopify or add them by hand.') : empty('No products yet', 'Products will appear here as soon as the store adds them.')}</section>`}`;
+      })}</div><p class="no-match muted" hidden>No products match your search.</p>` : html`<section class="panel">${isAdmin() ? empty('No products yet', 'Import them from Shopify or add them by hand.') : empty('No products yet', 'Products will appear here as soon as the store adds them.')}</section>`}`;
   },
 
   async affiliates() {
@@ -368,7 +369,7 @@ async function show() {
     const pending = pages[page]();
     useCache = false;
     const content = await pending;
-    if (mine === renderId && state.user) $('main').innerHTML = content.s;
+    if (mine === renderId && state.user) { $('main').innerHTML = content.s; applySearch(); }
   } catch (e) {
     if (mine === renderId && state.user) $('main').innerHTML = html`<section class="panel">${empty('The page did not load', e.message, html`<button data-act="retry">Try again</button>`)}</section>`.s;
   }
@@ -501,7 +502,40 @@ document.addEventListener('click', async (e) => {
   el.disabled = true;
   try { await actions[el.dataset.act](el); } catch (err) { toast(err.message, true); } finally { el.disabled = false; }
 });
+// ---------- Product search ----------
+/** Words people type, matched to the words used in product names */
+const SAME = { cover: ['case'], case: ['cover'], pouch: ['case', 'cover'] };
+/** Each typed word with its singular forms and other names: "covers" also finds "case" */
+const words = (q) => q.toLowerCase().split(/\s+/).filter(Boolean).map((w) => {
+  const forms = [w];
+  if (w.length > 3) {
+    if (w.endsWith('ies')) forms.push(`${w.slice(0, -3)}y`);
+    if (w.endsWith('ves')) forms.push(`${w.slice(0, -3)}f`);
+    if (w.endsWith('es')) forms.push(w.slice(0, -2));
+    if (w.endsWith('s')) forms.push(w.slice(0, -1));
+  }
+  return forms.flatMap((f) => [f, ...(SAME[f] || [])]);
+});
+function applySearch() {
+  const list = $('.products');
+  if (!list) return;
+  const want = words(state.search);
+  let shown = 0;
+  for (const card of list.children) {
+    const name = card.dataset.search;
+    const hit = want.every((forms) => forms.some((f) => name.includes(f)));
+    card.hidden = !hit;
+    if (hit) shown++;
+  }
+  $('.no-match').hidden = shown > 0;
+}
+document.addEventListener('input', (e) => {
+  if (e.target.name !== 'q' || !e.target.closest('.search')) return;
+  state.search = e.target.value;
+  applySearch();
+});
 document.addEventListener('submit', async (e) => {
+  if (e.target.closest('.search')) { e.preventDefault(); document.activeElement?.blur(); return; }
   const form = e.target.closest('[data-form]');
   if (!form) return;
   e.preventDefault();

@@ -105,6 +105,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .off { background: var(--soft); color: var(--muted); }
 code { font: 600 13.5px ui-monospace, Consolas, monospace; background: var(--soft); color: var(--ink); padding: 3px 8px; border-radius: 6px; overflow-wrap: anywhere; }
 
+.search { margin: 0; }
+.searchbox { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid #cfcfcf; border-radius: 999px; padding: 0 18px; max-width: 520px; font-weight: 400; color: var(--muted); }
+.searchbox:focus-within { border-color: var(--ink); }
+.searchbox input { border: 0; padding: 13px 0; background: transparent; outline: none; font-size: 16px; }
+.no-match { text-align: center; padding: 30px 0; }
 .products { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; }
 .product { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; }
 .thumb { aspect-ratio: 1; background: var(--soft); display: grid; place-items: center; font: 700 44px var(--display); color: var(--ink); position: relative; overflow: hidden; }
