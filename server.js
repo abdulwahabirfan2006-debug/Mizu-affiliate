@@ -3,13 +3,12 @@ import { openDb } from './src/db.js';
 import { createApp } from './src/app.js';
 import { createShopify, connectOnStart } from './src/shopify.js';
 
-/** Pehli dafa products khud le aao, taake dashboard khaali na ho */
+/** Bring products in on every start, so the list matches the online store */
 async function firstImport(config, db) {
-  if (db.get('SELECT 1 AS x FROM products WHERE shopify_id IS NOT NULL LIMIT 1')) return;
   try {
     const total = await createShopify(config).importProducts(db);
     const sample = db.get('SELECT title, price FROM products WHERE shopify_id IS NOT NULL ORDER BY id LIMIT 1');
-    console.log(`Shopify se ${total} products import hue.${sample ? ` Misal: ${sample.title} = ${sample.price / 100}` : ''}`);
+    console.log(`Imported ${total} products from Shopify.${sample ? ` Example: ${sample.title} = ${sample.price / 100}` : ''}`);
   } catch (e) {
     console.error(`Products could not be imported: ${e.message}`);
   }
@@ -22,6 +21,8 @@ try {
   server.listen(config.port, () => {
     console.log(`Mizu Affiliate Program is running: ${config.appUrl}`);
     firstImport(config, db);
+    // Keep the product list in step with the online store
+    setInterval(() => firstImport(config, db), 6 * 3600000).unref();
     connectOnStart(config, createShopify(config));
   });
 } catch (e) {

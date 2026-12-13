@@ -37,10 +37,11 @@ function saveProduct(db, { id, title, handle, price, image }) {
     id, handle, id,
   );
   db.run(
-    `INSERT INTO products (shopify_id, title, handle, price, image_url, created_at) VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO products (shopify_id, title, handle, price, image_url, created_at, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(shopify_id) DO UPDATE SET title = excluded.title, handle = excluded.handle,
-       price = excluded.price, image_url = excluded.image_url`,
-    id, title, handle, toMinor(price), image, now(),
+       price = excluded.price, image_url = excluded.image_url,
+       active = CASE WHEN products.synced_out = 1 THEN 1 ELSE products.active END, synced_out = 0, synced_at = excluded.synced_at`,
+    id, title, handle, toMinor(price), image, now(), now(),
   );
 }
 
@@ -95,7 +96,7 @@ export function createShopify(config, fetchImpl = fetch) {
     do {
       const data = await graphql(
         `query Products($after: String) {
-          products(first: 100, after: $after, query: "status:active") {
+          products(first: 100, after: $after, query: "status:active AND published_status:published") {
             pageInfo { hasNextPage endCursor }
             nodes {
               legacyResourceId title handle
@@ -187,7 +188,14 @@ export function createShopify(config, fetchImpl = fetch) {
       return REQUIRED_SCOPES.filter((s) => !have.has(s) && !have.has(s.replace(/^read_/, 'write_')));
     },
 
-    importProducts: (db) => (connected ? importFromAdmin(db) : importFromStorefront(db)),
+    /** Products on the online store; ones that left it (draft, deleted, unpublished) are hidden from affiliates */
+    async importProducts(db) {
+      const since = now();
+      const count = await (connected ? importFromAdmin(db) : importFromStorefront(db));
+      db.run(`UPDATE products SET active = 0, synced_out = 1
+              WHERE shopify_id IS NOT NULL AND active = 1 AND id NOT IN (SELECT id FROM products WHERE synced_at >= ?)`, since);
+      return count;
+    },
 
     async registerWebhooks(uri) {
       const results = [];

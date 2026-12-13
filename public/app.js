@@ -10,7 +10,38 @@ const render = (v) => (Array.isArray(v) ? v.map(render).join('') : v instanceof 
 const html = (parts, ...vals) => new Safe(parts.reduce((out, p, i) => out + p + (i < vals.length ? render(vals[i]) : ''), ''));
 
 // ---------- Helpers ----------
+// ---------- Page data cache: open pages instantly, then refresh quietly ----------
+const cache = new Map(); // path -> { data, at }
+let useCache = false;
+const refreshing = new Set();
+function refresh(path) {
+  const hit = cache.get(path);
+  if (refreshing.has(path) || (hit && Date.now() - hit.at < 4000)) return;
+  refreshing.add(path);
+  request(path).then((data) => {
+    const changed = JSON.stringify(cache.get(path)?.data) !== JSON.stringify(data);
+    cache.set(path, { data, at: Date.now() });
+    const typing = document.activeElement?.closest?.('main form');
+    if (changed && state.user && !modal.open && !typing) show();
+  }).catch(() => {}).finally(() => refreshing.delete(path));
+}
 async function api(path, method = 'GET', body) {
+  if (method !== 'GET') cache.clear();
+  else if (path !== '/me') {
+    const hit = cache.get(path);
+    if (useCache && hit) { refresh(path); return hit.data; }
+    const data = await request(path);
+    cache.set(path, { data, at: Date.now() });
+    return data;
+  }
+  return request(path, method, body);
+}
+/** Load the pages in the menu ahead of time, so moving between them is instant */
+function prefetch() {
+  const paths = ['/overview?days=30', '/products', '/discounts', '/orders', '/payouts', ...(isAdmin() ? ['/affiliates', '/settings'] : [])];
+  for (const p of paths) if (!cache.has(p)) request(p).then((data) => cache.set(p, { data, at: Date.now() })).catch(() => {});
+}
+async function request(path, method = 'GET', body) {
   const res = await fetch(`/api${path}`, {
     method,
     headers: method === 'GET' ? {} : { 'Content-Type': 'application/json' },
@@ -150,6 +181,7 @@ const orderColumns = () => [
 // ---------- Pages ----------
 const pages = {
   async overview() {
+    const ordersReq = isAdmin() ? null : api('/orders');
     const d = await api(`/overview?days=${state.days}`);
     state.data = d;
     const t = d.totals;
@@ -158,7 +190,7 @@ const pages = {
       stat('Add-to-cart rate', `${(t.visitors ? (t.carts / t.visitors) * 100 : 0).toFixed(1)}%`), stat('Link conversion', `${t.conversion.toFixed(1)}%`), stat('Sales', money(t.sales)), stat(isAdmin() ? 'Commission' : 'Your commission', money(t.commission)),
     ]}</div>`;
     if (!isAdmin()) {
-      const { orders } = await api('/orders');
+      const { orders } = await ordersReq;
       return html`${head(`Hi, ${state.user.name.split(' ')[0]}`, 'Your earnings and performance', period())}
         ${lostNotice(orders)}
         ${wallet(d.balance, html`<div class="row"><button class="invert" data-act="copy" data-v="${link()}">Copy my store link</button></div>`)}
@@ -332,7 +364,10 @@ async function show() {
   document.title = `${nav[page]} · ${state.settings.store_name}`;
   $('.side nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   try {
-    const content = await pages[page]();
+    useCache = true;
+    const pending = pages[page]();
+    useCache = false;
+    const content = await pending;
     if (mine === renderId && state.user) $('main').innerHTML = content.s;
   } catch (e) {
     if (mine === renderId && state.user) $('main').innerHTML = html`<section class="panel">${empty('The page did not load', e.message, html`<button data-act="retry">Try again</button>`)}</section>`.s;
@@ -342,7 +377,9 @@ async function show() {
 async function boot() {
   const me = await api('/me');
   Object.assign(state, { user: me.user, settings: me.settings, appUrl: me.appUrl, google: me.google });
-  show();
+  if (!me.user) cache.clear();
+  await show();
+  if (me.user) prefetch();
   const auth = new URLSearchParams(location.search).get('auth');
   if (auth && GOOGLE_MESSAGES[auth]) {
     history.replaceState(null, '', `/${location.hash}`);

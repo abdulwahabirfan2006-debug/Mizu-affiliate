@@ -141,6 +141,11 @@ export function openDb(file) {
   const raw = new DatabaseSync(file);
   raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   raw.exec(SCHEMA);
+  // synced_out = 1: hidden because the product left the online store (not hidden by the admin)
+  const productCols = raw.prepare('PRAGMA table_info(products)').all().map((c) => c.name);
+  if (!productCols.includes('synced_out')) raw.exec('ALTER TABLE products ADD COLUMN synced_out INTEGER NOT NULL DEFAULT 0');
+  if (!productCols.includes('synced_at')) raw.exec("ALTER TABLE products ADD COLUMN synced_at TEXT NOT NULL DEFAULT ''");
+  raw.exec('CREATE INDEX IF NOT EXISTS clicks_product ON clicks(product_id, affiliate_id); CREATE INDEX IF NOT EXISTS cart_adds_product ON cart_adds(product_id, affiliate_id);');
   // The old website logo was saved as the logo link; switch it to the round logo
   raw.prepare("DELETE FROM settings WHERE key = 'logo_url' AND value LIKE 'https://cdn.shopify.com/s/files/1/0998/8236/9316/files/WhatsApp_Image_2025-11-14%'").run();
   const saved = raw.prepare("SELECT value FROM settings WHERE key = 'rules'").get();
