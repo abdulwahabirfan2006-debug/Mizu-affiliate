@@ -600,4 +600,9 @@ document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG') e.ta
 let resize;
 addEventListener('resize', () => { clearTimeout(resize); resize = setTimeout(() => state.user && redrawChart(), 150); });
 addEventListener('hashchange', () => { modal.close(); tip.hidden = true; show(); scrollTo(0, 0); });
-boot().catch(() => { app.textContent = 'Could not connect to the server. Refresh the page.'; });
+// Opening screen of the installed app: black, MIZU / AFFILIATE (the Android app shows its own first)
+const splash = $('#splash');
+const splashStart = performance.now();
+if (document.referrer.startsWith('android-app://')) splash?.remove();
+const hideSplash = () => setTimeout(() => { splash?.classList.add('out'); setTimeout(() => splash?.remove(), 500); }, Math.max(0, 900 - (performance.now() - splashStart)));
+boot().catch(() => { app.textContent = 'Could not connect to the server. Refresh the page.'; }).finally(hideSplash);

@@ -1,6 +1,6 @@
 // Mizu Affiliate app: keeps the app shell so it opens fast and shows a page offline.
 // Live data (/api, links, login, webhooks) always comes from the server and is never cached.
-const CACHE = 'mizu-shell-v2';
+const CACHE = 'mizu-shell-v3';
 const SHELL = ['/', '/app.css', '/app.js', '/logo.png', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
