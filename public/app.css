@@ -248,3 +248,10 @@ dialog { border-radius: 28px; }
   .product .thumb { border-radius: 16px; }
   .product .body { padding: 10px 6px 4px; }
 }
+
+/* Install app */
+.who .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.formside .install { margin-top: 14px; }
+.steps { padding-left: 20px; display: grid; gap: 8px; line-height: 1.5; }
+a.btn { display: inline-block; background: var(--ink, #000); color: #fff; padding: 11px 18px; border-radius: 999px; text-decoration: none; font-weight: 600; }
+@media (display-mode: standalone) { .install { display: none !important; } }

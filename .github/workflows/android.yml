@@ -1,0 +1,59 @@
+name: Android app (APK)
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Signing key
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+          else
+            echo "::warning::ANDROID_KEYSTORE_B64 secret is not set. Using a temporary key, so the app shows a small address bar at the top."
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -alias mizu -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass mizu-affiliate -keypass mizu-affiliate -dname "CN=Mizu Temp, O=Mizu, C=PK"
+          fi
+
+      - name: Build APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          gradle -p android assembleRelease --no-daemon
+          cp android/app/build/outputs/apk/release/app-release.apk mizu-affiliate.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mizu-affiliate-apk
+          path: mizu-affiliate.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v${{ github.run_number }}
+          name: Mizu Affiliate Android ${{ github.run_number }}
+          body: Android app for the Mizu Affiliate Program. Download mizu-affiliate.apk and open it on your phone.
+          files: mizu-affiliate.apk
+          make_latest: true

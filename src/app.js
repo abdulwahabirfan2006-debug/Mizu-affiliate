@@ -15,6 +15,14 @@ const STATIC = {
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/favicon.svg': ['favicon.svg', 'image/svg+xml'],
   '/logo.png': ['logo.png', 'image/png'],
+  // Installable app (PWA + Android app)
+  '/manifest.webmanifest': ['manifest.webmanifest', 'application/manifest+json'],
+  '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
+  '/icons/icon-192.png': ['icons/icon-192.png', 'image/png'],
+  '/icons/icon-512.png': ['icons/icon-512.png', 'image/png'],
+  '/icons/maskable-512.png': ['icons/maskable-512.png', 'image/png'],
+  '/icons/apple-180.png': ['icons/apple-180.png', 'image/png'],
+  '/.well-known/assetlinks.json': ['assetlinks.json', 'application/json'],
 };
 const BOTS = /(?<!cu)bot|crawl|spider|slurp|facebookexternalhit|^whatsapp\/|link.?preview|headless|curl\/|wget|python-requests/i;
 

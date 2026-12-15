@@ -103,6 +103,16 @@ function openModal(title, body) {
 }
 const field = (label, name, attrs = '', hint = '') => html`<label>${label}<input name="${name}" ${new Safe(attrs)}>${hint && html`<small>${hint}</small>`}</label>`;
 const val = (v) => `value="${esc(v)}"`;
+// ---------- Install as an app (PWA on phone/computer, APK on Android) ----------
+const APK_URL = 'https://github.com/abdulwahabirfan2006-debug/Mizu-affiliate/releases/latest/download/mizu-affiliate.apk';
+let installPrompt = null;
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || document.referrer.startsWith('android-app://');
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isAndroid = /android/i.test(navigator.userAgent);
+const installButton = () => (standalone() ? '' : html`<button type="button" class="mini install" data-act="install">Install app</button>`);
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; });
+addEventListener('appinstalled', () => { installPrompt = null; document.querySelectorAll('.install').forEach((b) => b.remove()); toast('App installed. Open it from your home screen.'); });
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 const buttons = (label) => html`<div class="row"><button>${label}</button><button type="button" class="ghost" data-act="close">Back</button></div>`;
 
 // ---------- Chart ----------
@@ -356,7 +366,7 @@ function authScreen() {
         ${signup && state.settings.rules && html`<div><h3>Rules</h3>${rulesList()}</div>
           <label class="agree"><input type="checkbox" name="accept_rules" value="1" required>I have read and accept the rules</label>`}
         <button>${signup ? 'Send application' : 'Log in'}</button></form>
-      <p class="muted">${signup ? 'Already have an account?' : 'Want to become an affiliate?'} <button class="link" data-act="auth">${signup ? 'Log in' : 'Apply now'}</button></p></div></section></div>`.s;
+      <p class="muted">${signup ? 'Already have an account?' : 'Want to become an affiliate?'} <button class="link" data-act="auth">${signup ? 'Log in' : 'Apply now'}</button></p>${installButton()}</div></section></div>`.s;
 }
 
 let renderId = 0;
@@ -371,7 +381,7 @@ async function show() {
   if (!$('.shell')) app.innerHTML = '<div class="shell"><aside class="side"></aside><main></main></div>';
   $('.side').innerHTML = html`${brand()}
     <nav>${Object.entries(nav).map(([k, l]) => html`<a href="#${k}" ${new Safe(k === page ? 'aria-current="page"' : '')}>${new Safe(NAV_ICONS[k] || '')}<span>${l}</span></a>`)}</nav>
-    <div class="who"><span>${state.user.name}${state.user.code && html`<br>Code: ${state.user.code}`}</span><button class="mini" data-act="logout">Logout</button></div>`.s;
+    <div class="who"><span>${state.user.name}${state.user.code && html`<br>Code: ${state.user.code}`}</span><div class="row">${installButton()}<button class="mini" data-act="logout">Logout</button></div></div>`.s;
   document.title = `${nav[page]} · ${state.settings.store_name}`;
   $('.side nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   try {
@@ -414,6 +424,21 @@ const actions = {
   retry: () => show(),
   auth: () => { state.authMode = state.authMode === 'login' ? 'signup' : 'login'; authScreen(); },
   copy: (el) => copy(el.dataset.v),
+  install: async () => {
+    if (installPrompt) {
+      installPrompt.prompt();
+      const { outcome } = await installPrompt.userChoice;
+      installPrompt = null;
+      if (outcome === 'accepted') toast('Installing the app...');
+      return;
+    }
+    const steps = isIOS
+      ? html`<ol class="steps"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (square with an arrow).</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>`
+      : isAndroid
+        ? html`<p><a class="btn" href="${APK_URL}">Download Android app (APK)</a></p><p class="small muted">After downloading, open the file and allow "Install unknown apps" if your phone asks. Or in Chrome: tap the menu (three dots), then <b>Install app</b> / <b>Add to Home screen</b>.</p>`
+        : html`<ol class="steps"><li>Open this page in <b>Chrome</b> or <b>Edge</b>.</li><li>Click the install icon at the right end of the address bar, or open the menu and choose <b>Install Mizu Affiliate</b> (Edge: Apps, Install this site as an app).</li></ol>`;
+    openModal('Install Mizu Affiliate', html`${steps}<div class="row" style="margin-top:16px"><button type="button" class="ghost" data-act="close">Close</button></div>`);
+  },
   google: () => {
     const box = $('[name="accept_rules"]');
     if (box && !box.checked) { box.focus(); return toast('Tick the rules box first', true); }

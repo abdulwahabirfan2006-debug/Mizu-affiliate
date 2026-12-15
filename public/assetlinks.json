@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.mizupk.affiliate",
+    "sha256_cert_fingerprints": ["F1:35:AB:44:D3:20:9B:15:79:12:ED:DA:41:B0:7B:67:69:0D:D8:B9:55:9B:71:56:E3:AB:35:60:71:28:E4:BF"]
+  }
+}]
